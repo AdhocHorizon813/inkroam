@@ -79,6 +79,10 @@ $$
 
 因此当 $0<h<\delta$ 时，积分平均值与 $f(a)$ 的差的绝对值不超过 $\eta$。由极限定义可知结论成立。
 
+![缩小区间内函数值的上下界及平均线](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/squeeze.svg)
+
+*取 $f(x)=1+x+x^2/2$。在对称区间 $[-\varepsilon,\varepsilon]$ 上，橙色虚线的高度为 $1+\varepsilon^2/6$。缩短区间时，阴影带上下界都趋于黑点的高度，夹在其中的平均值也只能趋于 $1$。*
+
 **证明二：积分中值定理。**
 
 进一步假设 $f$ 在整个 $[a,a+h]$ 上连续，则存在 $\xi_h\in[a,a+h]$，使得
@@ -266,6 +270,10 @@ $$
 
 其中边界奇点处的积分理解为挖去小球后的反常积分。边界光滑性是边界情形系数为 $1/2$ 的重要条件。
 
+![域外、边界和域内三种点位与小球截面](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/positions.svg)
+
+*黑点是固定点，浅蓝色是原区域。橙色只标出参与积分的小球面在截面上的弧段。从左向右，面积占比在半径趋零时分别趋于 $0,1/2,1$。*
+
 ## 3. Green 第二公式
 
 讲义第20页 Theorem 4 (iv)：
@@ -387,6 +395,10 @@ $$
 ![挖孔区域截面中，内边界的外法向指向球心，与径向相反](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/normal.svg)
 
 *浅蓝是保留的积分域，白圆是挖掉的孔。站在孔的右端，沿橙色箭头向左一步就出了积分域，因此此处外法向与蓝色径向单位向量的点积为 $-1$。*
+
+![基本解与径向导数随半径变化](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/kernel.svg)
+
+*沿半径增大的方向行走，蓝线下降，橙色径向导数为负。内边界的外法向朝半径减小的方向，因此沿它的导数为正。*
 
 ### 4.4 计算具体数值
 
@@ -641,6 +653,10 @@ $$
 dS(x)=\varepsilon^2dS(y).
 $$
 
+![相同角度网格在不同半径球面上的面积缩放](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/surface-scale.svg)
+
+*两个坐标盒的尺度相同。保持经纬角范围不变，半径减半，每条切向边长减半，每个小面片的面积变为四分之一。这就是换元时面积元带有平方因子的原因。*
+
 点 $x$ 位于区域内部，当且仅当
 
 $$
@@ -681,6 +697,10 @@ $$
 $$
 
 注意：对于一般的光滑曲面，在有限的 $\varepsilon$ 下，$S_\varepsilon$ 不一定恰好是半球面；是当 $\varepsilon\to0^+$ 时，面积比例趋于 $1/2$。
+
+![抛物面边界例中面积占比趋近二分之一](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/fraction.svg)
+
+*沿用上图的抛物面。记单位球上的高度为 $z$，球冠下缘满足 $z=\varepsilon(1-z^2)$，故 $z=2\varepsilon/(1+\sqrt{1+4\varepsilon^2})$。单位球冠面积为 $2\pi(1-z)$，图中蓝线正是占比 $(1-z)/2$。从右向左读，它从下方趋向虚线 $1/2$。*
 
 ### 7.3 计算 $I_1(\varepsilon)$
 
@@ -832,3 +852,7 @@ $$
 4. 利用 $Du$ 的有界性证明另一项积分趋于零。
 
 其中光滑边界上的 $1/2$ 源于局部半空间几何，并非任意边界点都固定具有该系数。有棱角的区域在适当的几何条件下，相应系数由该点处区域所占的立体角与 $4\pi$ 的比值决定。
+
+![不同半顶角的圆锥在顶点处占据的立体角比例](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/cone-angle.svg)
+
+*在圆锥顶点，域内球面所对的立体角为 $2\pi\int_0^\alpha\sin t\,dt=2\pi(1-\cos\alpha)$。除以 $4\pi$ 后，半顶角为 $60^\circ,90^\circ,120^\circ$ 时系数分别为 $1/4,1/2,3/4$。中间一点对应半空间。*
