@@ -427,6 +427,10 @@ $$
 
 设 $x_0\notin\overline\Omega$。
 
+![域外点：小球与积分区域分离](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/domain-exterior.svg)
+
+取 $0<\varepsilon<\operatorname{dist}(x_0,\overline\Omega)$。图中是过球心的平面截面。整个蓝色区域仍是 $\Omega_\varepsilon=\Omega$，虚线小球面没有落入域内的部分，因此 $S_\varepsilon=\varnothing$，Green 公式只有原边界积分。
+
 因为基本解在整个闭区域上不存在奇点，且
 
 $$
@@ -474,6 +478,10 @@ $$
 $$
 \partial\Omega_\varepsilon=\partial\Omega\cup S_\varepsilon.
 $$
+
+![域内点：挖去整个小球](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/domain-interior.svg)
+
+取 $0<\varepsilon<\operatorname{dist}(x_0,\partial\Omega)$。蓝色是挖孔后留下的积分区域，斜线是从 $\Omega$ 挖去的部分。截面中的橙色整圆对应三维中的完整小球面 $S_\varepsilon$。从蓝色区域跨过橙线就进入孔内，因此孔壁外法向指向 $x_0$。
 
 在 $\Omega_\varepsilon$ 内，$\Delta u=\Delta\Gamma=0$。由 Green 第二公式，
 
@@ -607,6 +615,10 @@ $$
 2. 新增的球面边界：$S_\varepsilon$。
 
 两部分的公共接缝在光滑情形下曲面面积为零，不影响积分。第一部分的外法向与原区域外法向一致；第二部分的外法向指向小球内部。
+
+![边界点：小球只挖去域内的一块](/images/notes/equations-of-mathematical-physics/potential-equation-boundary-half/domain-boundary.svg)
+
+沿蓝色区域的边缘走一圈，会先沿保留的原边界，再沿橙弧绕过缺口。橙弧对应 $S_\varepsilon=\Omega\cap\partial B_{x_0}^{\varepsilon}$；黑色空心点是两块边界的接缝在截面中的位置。灰虚线补全小球面，蓝虚线补全原边界。对图中弯曲的边界，有限半径下的球面片尚未占满半球，面积占比在 $\varepsilon\to0$ 时才趋于 $1/2$。
 
 对 $\Omega_\varepsilon$ 使用 Green 第二公式，得到
 
