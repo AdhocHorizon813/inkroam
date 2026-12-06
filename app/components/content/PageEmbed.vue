@@ -25,8 +25,6 @@ const source = computed(() => {
     return { url: base + pathname + search + hash, sitePage }
   } catch { return }
 })
-const nested = ref(false)
-onMounted(() => { nested.value = window.self !== window.top })
 function pixels(value: string | number | undefined, fallback: number) {
   const n = Number(value)
   return Number.isFinite(n) && n >= 1 ? Math.min(8192, Math.round(n)) : fallback
@@ -63,7 +61,7 @@ const frameStyle = computed(() => {
 
 <template>
   <figure v-if="source" class="page-embed" :style="{ maxWidth: width + 'px' }">
-    <div v-if="!source.sitePage || !nested" ref="stage" class="page-embed__stage" :style="{ height: height + 'px' }">
+    <div ref="stage" class="page-embed__stage" :style="{ height: height + 'px' }">
       <iframe v-if="activated" :key="source.url" :src="source.url" :title="title" :style="frameStyle"
         :sandbox="source.sitePage ? 'allow-scripts allow-same-origin' : 'allow-scripts'" allow="fullscreen *" allowfullscreen referrerpolicy="no-referrer" />
     </div>
