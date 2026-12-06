@@ -25,8 +25,9 @@ usePageScrollable(pageScroll)
 let stopScrollListener: (() => void) | undefined
 let stopNavigationGuard: (() => void) | undefined
 
-watch(() => route.path, async (_currentPath, previousPath, onCleanup) => {
-  if (!import.meta.client || !previousPath) return
+// An archive folder is a new reading view even though its URL path stays the same.
+watch([() => route.path, () => route.name === 'archive' ? route.query.folder : undefined], async (_, __, onCleanup) => {
+  if (!import.meta.client) return
   let cancelled = false
   let pendingFrame = 0
   let targets: HTMLElement[] = []

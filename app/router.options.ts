@@ -19,6 +19,10 @@ export default {
     const passage = typeof to.query.passage === 'string' && /^v1-[a-f0-9]{8}-[a-z0-9]+$/.test(to.query.passage) ? to.query.passage : ''
 
     if (samePath) {
+      if (to.name === 'archive' && to.query.folder !== from.query.folder && !to.hash) {
+        scrollPageToWhenReady(resolveDestinationTop(to.fullPath, savedPosition?.top))
+        return false as const
+      }
       if (passage && passage !== from.query.passage && !savedPosition) {
         scrollToPassageWhenReady(passage, to.hash, behavior, to.path)
         return false as const

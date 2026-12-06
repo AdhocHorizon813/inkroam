@@ -8,7 +8,21 @@ import ArticleTable from '~/components/content/ArticleTable.vue'
 import TreeWalk from '~/components/content/TreeWalk.vue'
 import AlgebraExplorer from '~/components/content/AlgebraExplorer.vue'
 import NsgaExplorer from '~/components/content/NsgaExplorer.vue'
+import NoteCallout from '~/components/content/NoteCallout.vue'
+import NoteReveal from '~/components/content/NoteReveal.vue'
+import NoteCompare from '~/components/content/NoteCompare.vue'
+import PageEmbed from '~/components/content/PageEmbed.vue'
 import '~/assets/css/article-technical.css'
+import '~/assets/css/article-inserts.css'
+
+const proseComponents = {
+  'pdf-viewer': PdfViewer, PdfViewer,
+  'tree-walk': TreeWalk, TreeWalk,
+  'algebra-explorer': AlgebraExplorer, AlgebraExplorer,
+  'nsga-explorer': NsgaExplorer, NsgaExplorer,
+  NoteCallout, NoteReveal, NoteCompare, PageEmbed,
+  pre: ArticleCode, table: ArticleTable,
+}
 
 const route = useRoute()
 const course = courseForPath(route.path)
@@ -214,7 +228,7 @@ watch(() => route.fullPath, async () => {
         @keydown="onContentKeydown"
       >
         <EncryptedNote v-if="post.encryptedDocument" :key="post.encryptedDocument" :document-id="post.encryptedDocument" @metadata="privateMetadata = $event" @toc="privateToc = $event" @content="privateContent = $event" />
-        <ContentRenderer v-else :value="post" :components="{ 'pdf-viewer': PdfViewer, PdfViewer, 'tree-walk': TreeWalk, TreeWalk, 'algebra-explorer': AlgebraExplorer, AlgebraExplorer, 'nsga-explorer': NsgaExplorer, NsgaExplorer, pre: ArticleCode, table: ArticleTable }" />
+        <ContentRenderer v-else :value="post" :components="proseComponents" />
       </article>
     </div>
 

@@ -3,6 +3,7 @@ title: 范数与距离：从二维向量开始（测试笔记）
 description: 用二维向量检查课程归档、正文搜索和公式摘要的展示。
 date: 2026-09-19
 tags: [思考]
+archiveFolder: component-gallery
 readingTime: 2 分钟
 aiGenerated: true
 draft: false

@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>水立方 · Real-time Water Optics</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Microsoft YaHei",sans-serif;background:#070e18;color:#ecf4ff}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;overflow:hidden}canvas{width:100%;height:100%;display:block;touch-action:none;position:fixed;inset:0;cursor:grab}canvas:active{cursor:grabbing}.top{position:fixed;top:max(24px,env(safe-area-inset-top));left:clamp(20px,4vw,58px);pointer-events:none}.eyebrow{font-size:10px;letter-spacing:.24em;color:#8da9c0;font-weight:650}.top h1{font-size:clamp(27px,4vw,46px);letter-spacing:-.05em;margin:8px 0 5px;font-weight:550}.top p{font-size:12px;letter-spacing:.06em;color:#9fb5c8;margin:0}.panel{position:fixed;right:clamp(16px,3vw,40px);bottom:clamp(16px,3vw,36px);width:254px;padding:18px 19px 16px;background:#0a1420dd;border:1px solid #7399b132;border-radius:16px;backdrop-filter:blur(18px);box-shadow:0 18px 50px #0004}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:17px}.panel-head strong{font-size:13px;letter-spacing:.06em}.live{font-size:10px;color:#8fd7e8;display:flex;align-items:center;gap:6px}.live:before{content:"";width:6px;height:6px;background:#77dce8;border-radius:50%;box-shadow:0 0 12px #77dce8}label{font-size:11px;color:#b8c9d9;display:flex;justify-content:space-between;gap:8px;margin:12px 0 3px}output{color:#e0f7ff;font-variant-numeric:tabular-nums}input[type=range]{width:100%;margin:3px 0 4px;accent-color:#8dd9ee;height:12px;cursor:pointer}.buttons{display:flex;gap:7px;margin-top:15px}button{border:1px solid #6c8ca43b;background:#17293a;color:#e4f3ff;border-radius:8px;padding:8px 10px;font:inherit;font-size:11px;cursor:pointer;flex:1}button:hover{background:#244357}button:focus-visible,input:focus-visible{outline:2px solid #8dd9ee}.hint{position:fixed;left:clamp(20px,4vw,58px);bottom:clamp(19px,3vw,36px);font-size:11px;color:#98b3c9;line-height:1.8;pointer-events:none}.hint span{display:block;color:#57778f;font-size:10px;letter-spacing:.06em}.hide{position:fixed;right:clamp(16px,3vw,40px);top:max(24px,env(safe-area-inset-top));padding:8px 12px;background:#0a1420b0;flex:none}.err{position:fixed;inset:0;display:grid;place-items:center;text-align:center;background:#08121d;padding:24px;z-index:10}.err[hidden]{display:none}@media(max-width:650px) and (orientation:portrait){.top{top:20px}.top p{font-size:10px}.panel{width:calc(100% - 32px);bottom:16px;padding:13px 15px;display:grid;grid-template-columns:1fr 1fr;gap:0 15px}.panel-head,.buttons{grid-column:1/-1}.panel-head{margin-bottom:2px}.buttons{margin-top:8px}.hint{bottom:203px;font-size:10px}.hint span{display:none}label{margin-top:8px}}@media(max-height:480px){.top{top:14px}.top h1{font-size:25px}.top p{font-size:10px}.panel{bottom:12px;right:12px;width:200px;padding:10px 12px}.panel-head{margin-bottom:5px}label{margin-top:7px}.buttons{margin-top:8px}.hint{bottom:12px}.hide{top:12px;right:12px}}
+</style></head><body>
+<canvas id="view" aria-label="交互式三维旋转水立方"></canvas>
+<header class="top"><div class="eyebrow">OPTICAL STUDIES / 001</div><h1>水立方</h1><p>折射 · 全内反射 · 动态水面 · 焦散</p></header>
+<button id="hide" class="hide" aria-label="隐藏或显示控制面板">隐藏面板</button>
+<section class="panel" id="panel"><div class="panel-head"><strong>实时模拟</strong><span class="live" id="status">LIVE</span></div>
+<div><label for="speed">旋转速度 <output id="speedVal">0.45</output></label><input id="speed" type="range" min="0" max="1.5" step=".05" value=".45"></div>
+<div><label for="wave">波浪强度 <output id="waveVal">0.75</output></label><input id="wave" type="range" min="0" max="1.5" step=".05" value=".75"></div>
+<div><label for="ior">折射率 <output id="iorVal">1.333</output></label><input id="ior" type="range" min="1.01" max="1.6" step=".001" value="1.333"></div>
+<div><label for="quality">渲染精度 <output id="qualityVal">100%</output></label><input id="quality" type="range" min=".5" max="1.5" step=".1" value="1"></div>
+<div class="buttons"><button id="pause">暂停</button><button id="reset">重置</button><button id="full">全屏</button></div></section>
+<div class="hint">拖动旋转视角 · 滚轮缩放 · 点击水体激起涟漪<span>WEBGL 2 / REAL-TIME RAY OPTICS</span></div>
+<div id="error" class="err" hidden></div>
+<script id="fragment" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+out vec4 fragColor;
+uniform vec2 uRes;
+uniform ivec3 uTraceLimits;
+uniform float uTime,uAngle,uWave,uIor,uZoom,uYaw,uPitch,uRippleTime;
+uniform vec2 uRipple;
+const float PI=3.14159265359;
+const float FLOOR=-1.24;
+const vec3 LO=vec3(-1.,-1.,-1.);
+const vec3 HI=vec3(1.,1.36,1.);
+mat3 yaw(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+float waveHeight(vec2 p){
+ float t=uTime;
+ float h=.056*sin(dot(p,vec2(5.4,2.2))-2.65*t)+.040*sin(dot(p,vec2(-3.3,6.7))-3.12*t)+.025*sin(dot(p,vec2(9.6,-6.2))-4.35*t)+.017*sin(dot(p,vec2(13.0,10.0))+5.1*t);
+ float a=max(0.,t-uRippleTime),r=length(p-uRipple);
+ float ripple=.105*sin(17.*(r-1.3*a))*exp(-2.2*pow(r-1.3*a,2.)-1.05*a)*smoothstep(0.,.13,a)*smoothstep(.04,.18,r);
+ return .92+uWave*h+ripple;
+}
+vec3 waterNormal(vec3 p){
+ const float e=.004;
+ float dx=(waveHeight(p.xz+vec2(e,0))-waveHeight(p.xz-vec2(e,0)))/(2.*e);
+ float dz=(waveHeight(p.xz+vec2(0,e))-waveHeight(p.xz-vec2(0,e)))/(2.*e);
+ return normalize(vec3(-dx,1.,-dz));
+}
+vec3 boxNormal(vec3 p){
+ // Select the closest wall without branching: early returns here broke D3D11 pixel compilation.
+ vec3 distanceToFace=abs(abs(p)-1.);
+ distanceToFace.y=abs(p.y+1.);
+ vec3 axis=vec3(1.-step(distanceToFace.z,distanceToFace.x),0.,step(distanceToFace.z,distanceToFace.x));
+ axis=mix(axis,vec3(0.,1.,0.),1.-step(min(distanceToFace.x,distanceToFace.z),distanceToFace.y));
+ return axis*vec3(sign(p.x),-1.,sign(p.z));
+}
+bool bounds(vec3 ro,vec3 rd,out float a,out float b){
+ vec3 safe=mix(vec3(1e-7),rd,greaterThan(abs(rd),vec3(1e-7)));
+ vec3 t0=(LO-ro)/safe,t1=(HI-ro)/safe;
+ vec3 nearV=min(t0,t1),farV=max(t0,t1);
+ a=max(max(nearV.x,nearV.y),nearV.z);b=min(min(farV.x,farV.y),farV.z);
+ return b>=max(a,0.);
+}
+// Intersect the liquid volume, with a planar side/bottom and an animated heightfield top.
+bool hitWater(vec3 ro,vec3 rd,bool inside,out float t,out vec3 n){
+ float a,b;if(!bounds(ro,rd,a,b))return false;
+ float start=max(a,0.);if(b-start<.0001)return false;
+ vec3 q=ro+rd*(start+.00008);
+ float f=q.y-waveHeight(q.xz);
+ if(!inside && f<=0.){t=start;n=boxNormal(ro+rd*t);return true;}
+ float last=start;
+ // The surface never deviates far from y=.92; skip most of the volume.
+ float end=b;
+ if(abs(rd.y)>.00001){float s0=(.62-ro.y)/rd.y,s1=(1.24-ro.y)/rd.y;last=max(start,min(s0,s1));end=min(b,max(s0,s1));}
+ if(end>last){
+  vec3 p=ro+rd*last;float old=p.y-waveHeight(p.xz);
+  for(int i=1;i<=uTraceLimits.x;i++){
+   float now=mix(last,end,float(i)/float(uTraceLimits.x));vec3 v=ro+rd*now;float cur=v.y-waveHeight(v.xz);
+   if((inside&&old<=0.&&cur>=0.)||(!inside&&old>=0.&&cur<=0.)){
+    float l=mix(last,end,float(i-1)/float(uTraceLimits.x)),h=now;
+    for(int j=0;j<uTraceLimits.y;j++){float m=(l+h)*.5;vec3 w=ro+rd*m;float z=w.y-waveHeight(w.xz);if((inside&&z>0.)||(!inside&&z<0.))h=m;else l=m;}
+    t=(l+h)*.5;n=waterNormal(ro+rd*t);return true;
+   }
+   old=cur;
+  }
+ }
+ if(inside){t=b;n=boxNormal(ro+rd*t);return true;}return false;
+}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+// Approximate focused light with animated Voronoi ridge patterns.
+float caustic(vec2 p){
+ p=p*4.0;vec2 cell=floor(p),f=fract(p);float d1=10.,d2=10.;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+  vec2 g=vec2(float(x),float(y)),id=cell+g;
+  vec2 o=.5+.33*sin(vec2(hash(id),hash(id+39.7))*6.28318+uTime*vec2(.84,1.12));
+  float d=length(g+o-f);if(d<d1){d2=d1;d1=d;}else d2=min(d2,d);
+ }
+ return exp(-17.*abs(d2-d1));
+}
+float rectLight(vec3 d,vec3 center,vec3 right,vec3 up,float sx,float sy){
+ float z=dot(d,center);if(z<=0.)return 0.;vec2 p=abs(vec2(dot(d,right),dot(d,up))/z);return (1.-smoothstep(sx*.70,sx,p.x))*(1.-smoothstep(sy*.76,sy,p.y));
+}
+vec3 sky(vec3 d){
+ vec3 c=mix(vec3(.021,.037,.065),vec3(.21,.35,.48),smoothstep(-.1,1.,d.y));
+ c+=vec3(.38,.55,.7)*pow(max(0.,dot(d,normalize(vec3(-.8,.65,-.55)))),7.);
+ vec3 a=normalize(vec3(-.65,.58,.78)),r=normalize(cross(a,vec3(0,1,0))),u=normalize(cross(r,a));
+ c+=vec3(3.8,4.1,4.3)*rectLight(d,a,r,u,.32,.68);
+ a=normalize(vec3(.8,.37,-.65));r=normalize(cross(a,vec3(0,1,0)));u=normalize(cross(r,a));
+ c+=vec3(1.2,2.0,3.0)*rectLight(d,a,r,u,.14,.72);
+ c+=vec3(3.4,3.7,4.0)*smoothstep(.984,.998,dot(d,normalize(vec3(.13,.97,.15))));
+ return c;
+}
+vec3 ground(vec3 p){
+ vec2 lp=(yaw(-uAngle)*p).xz;
+ float rad=length(p.xz);float spot=exp(-rad*rad*.075);
+ vec3 col=vec3(.025,.043,.064)+vec3(.048,.076,.107)*spot;
+ // Soft shadow under the cube, and a displaced, animated optical footprint.
+ float shadow=exp(-pow(length(lp*vec2(.85,1.0)),4.)*.66);
+ col*=1.-.42*shadow;
+ vec2 tile=abs(fract(p.xz*.65+.5)-.5);float seams=1.-smoothstep(.002,.009,min(tile.x,tile.y));
+ col+=vec3(.015,.022,.028)*seams*spot;
+ vec2 cp=(yaw(-uAngle)*(p-vec3(.38,0.,-.22))).xz;
+ float mask=exp(-pow(max(abs(cp.x),abs(cp.y)),5.)*.69);
+ float ca=0.;if(mask>.001)ca=caustic(cp+vec2(.10*sin(cp.y*5.+uTime),.10*cos(cp.x*5.-uTime)));
+ float intensity=.25+.75*min(1.,uWave);
+ col+=vec3(.07,.27,.38)*mask*ca*intensity;
+ col+=vec3(.016,.065,.087)*mask;
+ return col;
+}
+vec3 environment(vec3 p,vec3 d){
+ if(d.y<-.015){float s=(FLOOR-p.y)/d.y;if(s>0.)return ground(p+d*s);}
+ return sky(d);
+}
+float fresnel(float c,float n1,float n2){float r=(n1-n2)/(n1+n2);float f0=r*r;return f0+(1.-f0)*pow(1.-clamp(c,0.,1.),5.);}
+vec3 trace(vec3 ro,vec3 rd){
+ mat3 R=yaw(uAngle),Ri=yaw(-uAngle);vec3 o=Ri*ro,d=Ri*rd;float t;vec3 n;
+ if(!hitWater(o,d,false,t,n)){
+  if(rd.y<-.001){float f=(FLOOR-ro.y)/rd.y;if(f>0.)return ground(ro+rd*f);}
+  return sky(rd)*.43;
+ }
+ vec3 p=o+d*t;float F=fresnel(dot(-d,n),1.,uIor);
+ vec3 col=F*environment(R*p,R*reflect(d,n));
+ vec3 dir=refract(d,n,1./uIor),weight=vec3(1.-F);
+ p+=dir*.0015;
+ // Beer-Lambert absorption in linear RGB; repeated internal Fresnel reflections.
+ for(int bounce=0;bounce<uTraceLimits.z;bounce++){
+  float dist;vec3 norm;
+  if(!hitWater(p,dir,true,dist,norm))break;
+  p+=dir*dist;
+  vec3 absorb=exp(-vec3(.48,.115,.047)*dist);
+  col+=weight*(1.-absorb)*vec3(.014,.12,.18);
+  weight*=absorb;
+  vec3 outDir=refract(dir,-norm,uIor);
+  float fi=fresnel(dot(dir,norm),uIor,1.);
+  if(dot(outDir,outDir)<.001)fi=1.;
+  else col+=weight*(1.-fi)*environment(R*p,R*outDir);
+  weight*=fi;
+  dir=reflect(dir,norm);p+=dir*.0015;
+  if(max(weight.r,max(weight.g,weight.b))<.008)break;
+ }
+ // Soft edge response models the narrow meniscus at the invisible supporting walls.
+ float edge=pow(clamp(1.-min(1.-abs((o+d*t).x),1.-abs((o+d*t).z)),0.,1.),22.);
+ if(n.y>.25)col+=vec3(.035,.075,.09)*edge;
+ return col;
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+ float aspect=uRes.x/uRes.y;
+ vec3 target=vec3(0.,-.07,0.);
+ float az=uYaw,el=uPitch;
+ vec3 ro=target+uZoom*vec3(sin(az)*cos(el),sin(el),cos(az)*cos(el));
+ vec3 fw=normalize(target-ro),right=normalize(cross(fw,vec3(0,1,0))),up=cross(right,fw);
+ float focal=1.23;
+ if(aspect<.85){focal*=.85;uv.y-=.18;}
+ else if(aspect<2.0){uv.x+=.16;}
+ vec3 rd=normalize(fw*focal+right*uv.x+up*uv.y);
+ vec3 c=trace(ro,rd);
+ c*=1.12;
+ // Filmic highlight compression and linear-to-display transform.
+ c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);
+ c=pow(clamp(c,0.,1.),vec3(1./2.2));
+ float vign=1.-.17*smoothstep(.15,1.15,length(uv));
+ fragColor=vec4(c*vign,1.);
+}
+</script>
+<script>
+(()=>{'use strict';
+const canvas=document.getElementById('view'), error=document.getElementById('error');
+const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
+function fail(msg){error.hidden=false;error.textContent=msg;console.error(msg)}
+if(!gl){fail('此设备或浏览器未启用 WebGL 2。请使用最新版 Chrome、Edge 或 Firefox，并开启硬件加速。');return;}
+const vs=`#version 300 es
+layout(location=0) in vec2 position;
+void main(){gl_Position=vec4(position,0.,1.);}`;
+function compile(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
+let U, pendingFrame = 0, fence = null;
+function initRenderer(){
+ const program=gl.createProgram();
+ gl.attachShader(program,compile(gl.VERTEX_SHADER,vs));
+ gl.attachShader(program,compile(gl.FRAGMENT_SHADER,document.getElementById('fragment').textContent));
+ gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
+ gl.useProgram(program);
+ gl.bindVertexArray(gl.createVertexArray());
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+ gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+ gl.enableVertexAttribArray(0);
+ gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+ // Keep the nested ray-march loops compact in the driver's compiled shader.
+ gl.uniform3i(gl.getUniformLocation(program,'uTraceLimits'),28,8,4);
+ const names=['uRes','uTime','uAngle','uWave','uIor','uZoom','uYaw','uPitch','uRippleTime','uRipple'];
+ U=Object.fromEntries(names.map(n=>[n,gl.getUniformLocation(program,n)]));
+}
+try{initRenderer()}catch(e){fail('着色器初始化失败：'+e.message);return;}
+const $=id=>document.getElementById(id), speed=$('speed'), wave=$('wave'), ior=$('ior'), quality=$('quality');
+const initialQuality=new URLSearchParams(location.search).get('quality');
+if(initialQuality && Number.isFinite(Number(initialQuality))) quality.defaultValue=initialQuality;
+let t=0,angle=.28,yaw=.65,pitch=.43,zoom=5.55,ripple=[0,0],rippleTime=-100,paused=false,last=performance.now(),drag=null,pointers=new Map(),pinch=null;
+function resize(){const d=Math.min(devicePixelRatio||1,1.5)*+quality.value;const w=Math.max(1,Math.round(canvas.clientWidth*d)),h=Math.max(1,Math.round(canvas.clientHeight*d));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h)}}
+function refresh(){ $('speedVal').value=(+speed.value).toFixed(2);$('waveVal').value=(+wave.value).toFixed(2);$('iorVal').value=(+ior.value).toFixed(3);$('qualityVal').value=Math.round(+quality.value*100)+'%';resize(); }
+for(const el of [speed,wave,ior,quality])el.addEventListener('input',refresh);window.addEventListener('resize',resize);refresh();
+const setPaused=v=>{paused=v;$('pause').textContent=v?'继续':'暂停';$('status').textContent=v?'PAUSED':'LIVE'};
+$('pause').onclick=()=>setPaused(!paused);$('reset').onclick=()=>{t=0;angle=.28;yaw=.65;pitch=.43;zoom=5.55;rippleTime=-100;speed.value=.45;wave.value=.75;ior.value=1.333;quality.value=quality.defaultValue;setPaused(false);refresh()};
+$('hide').onclick=()=>{const p=$('panel');p.hidden=!p.hidden;$('hide').textContent=p.hidden?'显示面板':'隐藏面板'};
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen()}catch(e){console.warn(e)}};
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(...a);return a.map(x=>x/l)};
+function tap(x,y){const rect=canvas.getBoundingClientRect(),h=rect.height,w=rect.width;let ux=(x-rect.left-w/2)/h,uy=(h/2-(y-rect.top))/h;let f=1.23;if(w/h<.85){f*=.85;uy-=.18}else if(w/h<2.0){ux+=.16}const c=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)],fw=c.map(v=>-v),r=norm(cross(fw,[0,1,0])),up=cross(r,fw),ro=[c[0]*zoom,c[1]*zoom-.07,c[2]*zoom],rd=norm(fw.map((v,i)=>v*f+r[i]*ux+up[i]*uy));let s=(.92-ro[1])/rd[1];if(s<0)return;let px=ro[0]+rd[0]*s,pz=ro[2]+rd[2]*s;const cs=Math.cos(angle),sn=Math.sin(angle);let lx=cs*px-sn*pz,lz=sn*px+cs*pz;if(Math.abs(lx)>1.4||Math.abs(lz)>1.4)return;ripple=[clamp(lx,-.92,.92),clamp(lz,-.92,.92)];rippleTime=t;if(paused)setPaused(false)}
+canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===1)drag={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false};else if(pointers.size===2){const a=[...pointers.values()];pinch=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);drag=null}});
+canvas.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);if(pointers.size===2){const a=[...pointers.values()],dist=Math.hypot(a[0][0]-a[1][0],a[0][1]-a[1][1]);if(pinch>0)zoom=clamp(zoom*pinch/dist,3.8,9);pinch=dist;return}if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)>4)drag.moved=true;yaw-=dx*.008;pitch=clamp(pitch+dy*.006,.12,1.28);drag.x=e.clientX;drag.y=e.clientY});
+function end(e){if(drag&&!drag.moved&&e.type==='pointerup')tap(e.clientX,e.clientY);pointers.delete(e.pointerId);drag=null;pinch=null;}canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.001),3.8,9)},{passive:false});
+function frame(now){
+ pendingFrame=requestAnimationFrame(frame);
+ if(fence){
+   if(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED)return;
+   gl.deleteSync(fence);fence=null;
+ }
+ const dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;
+ if(!paused){t+=dt;angle=(angle+dt*(+speed.value)*.55)%(Math.PI*2)}
+ gl.uniform2f(U.uRes,canvas.width,canvas.height);gl.uniform1f(U.uTime,t);gl.uniform1f(U.uAngle,angle);gl.uniform1f(U.uWave,+wave.value);gl.uniform1f(U.uIor,+ior.value);gl.uniform1f(U.uZoom,zoom);gl.uniform1f(U.uYaw,yaw);gl.uniform1f(U.uPitch,pitch);gl.uniform1f(U.uRippleTime,rippleTime);gl.uniform2f(U.uRipple,...ripple);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+ gl.flush();
+}
+canvas.addEventListener('webglcontextlost',event=>{
+ event.preventDefault();
+ cancelAnimationFrame(pendingFrame);
+ fence=null;
+ fail('图形设备连接中断，正在等待恢复。');
+});
+canvas.addEventListener('webglcontextrestored',()=>{
+ try{initRenderer()}catch(e){fail('图形设备恢复失败：'+e.message);return}
+ gl.viewport(0,0,canvas.width,canvas.height);
+ error.hidden=true;last=performance.now();pendingFrame=requestAnimationFrame(frame);
+});
+pendingFrame=requestAnimationFrame(frame);
+})();
+</script></body></html>

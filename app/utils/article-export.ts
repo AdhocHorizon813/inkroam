@@ -25,6 +25,9 @@ export function exportFilename(title: string) {
 export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const clone = body.cloneNode(true) as HTMLElement
+  // Keep the caption's standalone link in static exports.
+  clone.querySelectorAll('.page-embed__stage').forEach(stage => stage.remove())
+  clone.querySelectorAll<HTMLDetailsElement>('details.prose-reveal').forEach(reveal => { reveal.open = true })
   // Render from source even when the article's IntersectionObserver has not
   // loaded the figure. Use a light diagram for the white export surface.
   for (const diagram of clone.querySelectorAll('.article-diagram')) {
@@ -110,7 +113,7 @@ export function articleSections(body: HTMLElement) {
   let section = document.createElement('div')
   let title = '引言'
   // ContentRenderer may add an outer wrapper. Headings and paragraphs share its parent.
-  const heading = body.querySelector('h2')
+  const heading = Array.from(body.querySelectorAll('h2')).find(node => !node.closest('.prose-insert'))
   const parent = heading?.parentElement || (body.children.length === 1 && body.firstElementChild?.tagName === 'DIV' ? body.firstElementChild : body)
   for (const node of Array.from(parent.childNodes)) {
     if (node instanceof HTMLElement && node.tagName === 'H2') {

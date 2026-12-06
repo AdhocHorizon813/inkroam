@@ -11,6 +11,7 @@ export default defineContentConfig({
       schema: z.object({
         title: z.string(),
         description: z.string(),
+        archiveFolder: z.string().regex(/^[a-z0-9]+(?:[-/][a-z0-9]+)*$/).optional(),
         encryptedDocument: z.string().regex(/^[a-f0-9]{32}$/).optional(),
         date: z.string(),
         order: z.number().int().nonnegative().optional(),
