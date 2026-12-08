@@ -11,6 +11,10 @@ blockquote{border-left:2px solid #aaa;padding-left:16px;margin-left:0;color:#555
 .article-code pre{margin:0}.article-code span{color:var(--shiki-light,inherit)!important}
 .article-table,.article-diagram__viewport{overflow:visible!important;max-height:none!important}
 .article-diagram__svg svg{width:100%!important;min-width:0!important}
+.prose-hotspots__image{position:relative}
+.prose-hotspots__image :is(p,img){margin:0}
+.prose-hotspots__image img{display:block;width:100%}
+.export-hotspot{position:absolute;transform:translate(-50%,-50%);border:1px solid #222;border-radius:50%;min-width:1.6em;text-align:center;background:white;color:#222;font:600 14px/1.6 system-ui}
 button,input,select,textarea,.article-code-actions,.article-diagram__toggle,.article-diagram__panel,.back-link{display:none!important}
 pre,table,figure,img,svg{break-inside:avoid}h1,h2,h3{break-after:avoid}
 .export-source{font-size:12px;color:#666;border-top:1px solid #ddd;margin-top:32px;padding-top:12px}
@@ -25,6 +29,9 @@ export function exportFilename(title: string) {
 export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const clone = body.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('.prose-tab-list, .prose-image-slider, [data-export-omit]').forEach(control => control.remove())
+  clone.querySelectorAll('.prose-tab-panel, .prose-tab-panel > strong, [data-export-reveal]').forEach(node => node.removeAttribute('hidden'))
+  clone.querySelectorAll('.prose-image-compare.is-interactive').forEach(node => node.classList.remove('is-interactive'))
   // Keep the caption's standalone link in static exports.
   clone.querySelectorAll('.page-embed__stage').forEach(stage => stage.remove())
   clone.querySelectorAll<HTMLDetailsElement>('details.prose-reveal').forEach(reveal => { reveal.open = true })
@@ -41,6 +48,14 @@ export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) 
     signal?.throwIfAborted()
     diagram.replaceChildren(image)
   }
+  clone.querySelectorAll<HTMLButtonElement>('.prose-hotspots__image > button').forEach(button => {
+    const marker = document.createElement('span')
+    marker.className = 'export-hotspot'
+    marker.style.left = button.style.left
+    marker.style.top = button.style.top
+    marker.textContent = button.textContent
+    button.replaceWith(marker)
+  })
   clone.querySelectorAll('script,button,input,select,textarea,.article-code-actions,.article-diagram__toggle,.article-diagram__panel').forEach(node => node.remove())
   clone.querySelectorAll('style').forEach(node => { if (!node.closest('svg')) node.remove() })
   // Embedded PDFs have independent documents; export their download link, not a blank frame.
@@ -52,7 +67,15 @@ export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) 
     node.replaceWith(note)
   })
   clone.querySelectorAll<HTMLImageElement>('img').forEach(image => { image.src = image.currentSrc || image.src; image.loading = 'eager'; image.removeAttribute('srcset') })
-  clone.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(link => { link.href = link.href })
+  const includedIds = new Set(Array.from(clone.querySelectorAll('[id]'), node => node.id))
+  clone.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(link => {
+    let url: URL
+    try { url = new URL(link.href) } catch { return }
+    let id = url.hash.slice(1)
+    try { id = decodeURIComponent(id) } catch { /* Use the literal author-provided fragment. */ }
+    link.setAttribute('href', url.origin === location.origin && url.pathname === location.pathname &&
+      url.search === location.search && includedIds.has(id) ? url.hash : url.href)
+  })
   // Preserve SVG IDs, styles and marker references (Mermaid uses all three).
   return clone
 }

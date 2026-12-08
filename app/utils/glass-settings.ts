@@ -73,6 +73,7 @@ export function glassMaterialKey(host: HTMLElement): string {
   if (host.closest?.('.music-panel, .music-pill')) return 'musicMaterial'
   if (host.closest?.('.dropdown-surface, .article-tools')) return 'dropdownMaterial'
   if (host.closest?.('.pdf-reader')) return 'material'
+  if (group === 'thumb' && host.closest?.('.article-range')) return 'material'
   return 'navMaterial'
 }
 

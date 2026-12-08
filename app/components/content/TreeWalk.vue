@@ -13,7 +13,7 @@ function choose(value: string) { step.value = 0; mode.value = value }
 
 <template>
   <figure class="tree-walk" aria-label="二叉树遍历逐步演示">
-    <figcaption>一步一步遍历同一棵树</figcaption>
+    <figcaption class="prose-insert__title">一步一步遍历同一棵树</figcaption>
     <div class="tree-walk__controls" role="group" aria-label="选择遍历方式">
       <button v-for="item in modes" :key="item.id" type="button"
         :aria-pressed="mode === item.id" @click="choose(item.id)">{{ item.name }}</button>
@@ -46,7 +46,6 @@ function choose(value: string) { step.value = 0; mode.value = value }
 
 <style scoped>
 .tree-walk { margin: 2em 0; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); }
-.tree-walk figcaption { font-weight: 600; margin-bottom: 16px; }
 .tree-walk__controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .tree-walk button { padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; color: inherit; background: transparent; font: inherit; font-size: .85em; cursor: pointer; }
 .tree-walk button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
@@ -61,6 +60,6 @@ function choose(value: string) { step.value = 0; mode.value = value }
 .tree-walk .tree-walk__order { fill: var(--accent); font-size: 12px; }
 .tree-walk__status { min-height: 10em; overflow-wrap: anywhere; }
 .tree-walk__status p { margin: .6em 0; font-size: .9em; }
-.tree-walk .tree-walk__hint { color: var(--muted); font-size: .8em; margin-bottom: 0; }
+.tree-walk .tree-walk__hint { color: var(--muted); font-size: .9375rem; margin-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .tree-walk circle { transition: none; } }
 </style>

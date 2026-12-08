@@ -47,7 +47,7 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
 
 <template>
   <figure class="algebra-explorer" :aria-labelledby="`${uid}-title`">
-    <figcaption :id="`${uid}-title`">{{ title }}</figcaption>
+    <figcaption :id="`${uid}-title`" class="prose-insert__title">{{ title }}</figcaption>
     <p v-if="mode === 'matrix'" class="algebra-formula">A = [ {{ number(a) }}, {{ number(b) }} ; {{ number(c) }}, {{ number(d) }} ]</p>
     <p v-else-if="mode === 'quadratic'" class="algebra-formula">q(x, y) = ax² + 2bxy + dy²；A = [ {{ number(a) }}, {{ number(b) }} ; {{ number(b) }}, {{ number(d) }} ]</p>
     <p v-else class="algebra-formula">pₜ(x) = (x − 1)²(x − t)；p′ₜ(x) = (x − 1)(3x − 2t − 1)</p>
@@ -95,7 +95,9 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
         <template v-if="mode !== 'polynomial'">
           <label v-for="key in matrixControls" :key="key" :for="`${uid}-${key}`">
             <span>{{ key }} <output :for="`${uid}-${key}`">{{ number(coefficient(key)) }}</output></span>
-            <input :id="`${uid}-${key}`" type="range" min="-2" :max="mode === 'matrix' ? 2 : 3" step="0.25" :value="coefficient(key)" @input="updateCoefficient(key, $event)">
+            <GlassRange class="article-range"><input :id="`${uid}-${key}`" type="range" min="-2" :max="mode === 'matrix' ? 2 : 3" step="0.25"
+              :style="{ '--range-progress': (coefficient(key) + 2) / (mode === 'matrix' ? 4 : 5) * 100 + '%' }"
+              :value="coefficient(key)" @input="updateCoefficient(key, $event)"></GlassRange>
           </label>
           <div v-if="mode === 'matrix'" class="algebra-presets" aria-label="矩阵预设">
             <button type="button" @click="preset([1, 0, 0, 1])">单位阵</button><button type="button" @click="preset([1, 1, 0, 1])">剪切</button>
@@ -107,7 +109,8 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
           </div>
         </template>
         <template v-else>
-          <label :for="`${uid}-t`"><span>t <output :for="`${uid}-t`">{{ number(t) }}</output></span><input :id="`${uid}-t`" v-model.number="t" type="range" min="-1" max="3" step="0.1"></label>
+          <label :for="`${uid}-t`"><span>t <output :for="`${uid}-t`">{{ number(t) }}</output></span><GlassRange class="article-range"><input :id="`${uid}-t`" v-model.number="t" type="range"
+            min="-1" max="3" step="0.1" :style="{ '--range-progress': (t + 1) / 4 * 100 + '%' }"></GlassRange></label>
           <div class="algebra-presets"><button type="button" @click="t = -1">分离的根</button><button type="button" @click="t = 1">合并为三重根</button></div>
         </template>
         <p class="algebra-result">{{ summary }}</p>
@@ -121,7 +124,6 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
 <style scoped>
 .algebra-explorer { --algebra-blue: #4f72c9; --algebra-orange: #b8734f; margin: 2em 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-family: var(--sans); }
 :global(:root[data-color-mode='dark'] .algebra-explorer) { --algebra-blue: #9cb9ff; --algebra-orange: #f2ac77; }
-.algebra-explorer figcaption { font-size: 16px; font-weight: 600; }
 .algebra-formula { font-size: 14px; overflow-wrap: anywhere; }
 .algebra-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .algebra-plot { display: block; width: 100%; max-width: 480px; height: auto; margin-inline: auto; overflow: hidden; }
@@ -136,13 +138,12 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
 .algebra-root { fill: var(--ink); }
 .algebra-controls { min-width: 0; }
 .algebra-controls label { display: block; margin-bottom: 12px; font-size: 14px; }
-.algebra-controls label span { display: flex; justify-content: space-between; }
-.algebra-controls input { width: 100%; min-height: 28px; accent-color: var(--accent); }
+.algebra-controls label > span:first-child { display: flex; justify-content: space-between; }
 .algebra-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .algebra-presets button { min-height: 44px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); font: 13px var(--sans); cursor: pointer; }
 .algebra-presets button:hover { border-color: var(--accent); }
 .algebra-presets button:focus-visible, .algebra-controls input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .algebra-result { font-size: 14px; line-height: 1.8; }
-.algebra-legend { color: var(--muted); font-size: 12px; line-height: 1.8; }
+.algebra-legend { color: var(--muted); font-size: .9375rem; line-height: 1.8; }
 @media (min-width: 1100px) { .algebra-layout { grid-template-columns: minmax(0, 1fr) minmax(140px, .5fr); align-items: center; } }
 </style>

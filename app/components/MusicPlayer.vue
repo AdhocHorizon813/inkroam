@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import MusicArtwork from '~/components/MusicArtwork.vue'
+import { claimAudioFocus, releaseAudioFocus } from '~/utils/audio-focus'
 import { musicTracks, musicTime, musicPreferences, loadMusicForPlay, MUSIC_STORAGE_KEY } from '~/utils/music'
 import { listLocalMusic, localMusicFile, addLocalMusic, deleteLocalMusic, localMusicCover, saveMusicCover, prepareMusicCover } from '~/utils/local-music'
 type Track = { id: string; title: string; english: string; mood: string; duration: number; local?: boolean; volume?: number }
@@ -90,6 +91,7 @@ onMounted(() => {
   void restoreLibrary()
 })
 onBeforeUnmount(() => {
+  releaseAudioFocus(pause)
   disposed = true; request++
   morphSequence++
   morphAnimations.forEach(animation => animation.cancel())
@@ -580,6 +582,7 @@ function keydown(event: KeyboardEvent) {
 async function play() {
   const element = audio.value
   if (!element || !current.value.id) return
+  claimAudioFocus(pause)
   const token = ++request
   loading.value = true; message.value = ''
   try {

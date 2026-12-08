@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 180" role="img" aria-label="阅览室平面示意图，左边是入口，右边是窗边书桌">
+  <rect width="480" height="180" rx="9" fill="#ebe6da"/>
+  <path d="M32 108V24h416v132H32v-20" fill="none" stroke="#465450" stroke-width="4"/>
+  <path d="M448 45v66" stroke="#72a6b4" stroke-width="7"/>
+  <g fill="#bfab8c"><rect x="110" y="52" width="56" height="65" rx="4"/><rect x="212" y="52" width="56" height="65" rx="4"/><rect x="352" y="52" width="56" height="65" rx="4"/></g>
+</svg>

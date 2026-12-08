@@ -2,6 +2,7 @@ import type { RouterConfig } from '@nuxt/schema'
 import { START_LOCATION } from 'vue-router'
 import { resolveDestinationTop, scrollPageTo, scrollPageToWhenReady, scrollToHashWhenReady } from '~/utils/page-scroll'
 import { scrollToPassageWhenReady } from '~/utils/passage-scroll'
+import { scrollToFootnote } from '~/utils/footnote-scroll'
 
 export default {
   // Keep Nuxt's saved positions and anchor offsets; use the browser's eased scroll.
@@ -31,7 +32,7 @@ export default {
         scrollPageTo(0)
         return false as const
       }
-      if (to.hash) return scrollToHashWhenReady(to.hash, behavior)
+      if (to.hash && !scrollToFootnote(to.hash, behavior)) scrollToHashWhenReady(to.hash, behavior)
       return false as const
     }
 

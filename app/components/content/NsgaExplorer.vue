@@ -10,6 +10,7 @@ const ready = ref(false)
 onMounted(() => { ready.value = true })
 const titles = { dominance: '01 / 占优关系：谁支配谁？', sorting: '02 / 快速非劣排序：逐层更新 n_p', crowding: '03 / 拥挤距离：把邻居间隔算出来', selection: '04 / 精英策略：从 2N 个体留下 N 个' }
 const population = computed(() => examplePopulation.map(p => ({ ...p, f: [...p.f] })))
+const populationOptions = computed(() => population.value.map(point => ({ value: point.id, label: point.id + ' (' + point.f.join(', ') + ')' })))
 const sorting = computed(() => fastNonDominatedSort(population.value))
 const frontI = computed(() => sorting.value.fronts[1]!.map(p => ({ ...p, f: [p.id === 'F' ? movingF.value : p.f[0]!, p.f[1]! * (scaled.value ? 1000 : 1)] })))
 const crowding = computed(() => crowdingDistanceAssignment(frontI.value))
@@ -57,7 +58,7 @@ function reset() { step.value = 0; pId.value = 'A'; qId.value = 'F'; inspected.v
 
 <template>
   <figure class="nsga-explorer" :data-mode="mode" :aria-labelledby="`${uid}-title`">
-    <figcaption :id="`${uid}-title`">{{ titles[mode] }}</figcaption>
+    <figcaption :id="`${uid}-title`" class="prose-insert__title">{{ titles[mode] }}</figcaption>
     <p class="nsga-hint">两个目标均最小化，左下方更好。圆点来自 P_t，方点来自 Q_t；字母是个体编号。</p>
     <div class="nsga-plot-wrap">
       <svg viewBox="0 0 490 395" class="nsga-plot" role="img" :aria-labelledby="`${uid}-plot-title ${uid}-plot-desc`">
@@ -95,15 +96,16 @@ function reset() { step.value = 0; pId.value = 'A'; qId.value = 'F'; inspected.v
     <fieldset :disabled="!ready" class="nsga-controls">
       <legend>动手试一试</legend>
       <template v-if="mode === 'dominance'">
-        <label :for="`${uid}-p`">个体 p <select :id="`${uid}-p`" v-model="pId"><option v-for="point in population" :key="point.id" :value="point.id">{{ point.id }} ({{ point.f.join(', ') }})</option></select></label>
-        <label :for="`${uid}-q`">个体 q <select :id="`${uid}-q`" v-model="qId"><option v-for="point in population" :key="point.id" :value="point.id">{{ point.id }} ({{ point.f.join(', ') }})</option></select></label>
+        <SearchFilterSelect v-model="pId" label="个体 p" :options="populationOptions" enabled />
+        <SearchFilterSelect v-model="qId" label="个体 q" :options="populationOptions" enabled />
         <button type="button" @click="pId = 'A'; qId = 'B'">看互不支配</button>
         <button type="button" @click="pId = 'A'; qId = 'F'">看相等的一项</button>
       </template>
       <template v-else-if="mode === 'crowding'">
-        <label :for="`${uid}-inspect`">个体 i <select :id="`${uid}-inspect`" v-model="inspected"><option v-for="point in frontI" :key="point.id" :value="point.id">{{ point.id }}</option></select></label>
-        <label :for="`${uid}-moving`" class="nsga-slider">移动 F 的 f₁：{{ number(movingF) }} <input :id="`${uid}-moving`" v-model.number="movingF" type="range" min="3.25" max="5.75" step="0.25"></label>
-        <label class="nsga-check"><input v-model="scaled" type="checkbox">f₂ 单位放大 1000 倍</label>
+        <SearchFilterSelect v-model="inspected" label="个体 i" :options="frontI.map(point => ({value: point.id, label: point.id}))" enabled />
+        <label :for="`${uid}-moving`" class="nsga-slider">移动 F 的 f₁：{{ number(movingF) }} <GlassRange class="article-range"><input :id="`${uid}-moving`" v-model.number="movingF" type="range"
+          min="3.25" max="5.75" step="0.25" :style="{ '--range-progress': (movingF - 3.25) / 2.5 * 100 + '%' }"></GlassRange></label>
+        <label class="nsga-check reading-checkbox"><input v-model="scaled" type="checkbox"><span class="reading-checkbox__box" aria-hidden="true"></span>f₂ 单位放大 1000 倍</label>
       </template>
       <template v-else>
         <button type="button" :disabled="step === 0" @click="step--">上一步</button>
@@ -147,8 +149,7 @@ function reset() { step.value = 0; pId.value = 'A'; qId.value = 'F'; inspected.v
 <style scoped>
 .nsga-explorer { --nsga-blue: #3c64ab; --nsga-orange: #9b5c22; --nsga-purple: #8654a8; margin: 2em 0; padding: clamp(12px, 3vw, 24px); border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-family: var(--sans); }
 :global(:root[data-color-mode='dark'] .nsga-explorer) { --nsga-blue: #a5c5ff; --nsga-orange: #f5bd85; --nsga-purple: #d8aff2; }
-.nsga-explorer figcaption { font-size: 17px; font-weight: 650; line-height: 1.7; }
-.nsga-explorer .nsga-hint { font-size: 13px; color: var(--muted); line-height: 1.8; margin: 12px 0; }
+.nsga-explorer .nsga-hint { font-size: .9375rem; color: var(--muted); line-height: 1.8; margin: 12px 0; }
 .nsga-plot-wrap { overflow-x: auto; }
 .nsga-plot { display: block; width: 100%; min-width: 290px; max-width: 560px; height: auto; margin-inline: auto; }
 .nsga-plot text { font: 14px var(--sans); fill: var(--ink); }
@@ -167,15 +168,13 @@ function reset() { step.value = 0; pId.value = 'A'; qId.value = 'F'; inspected.v
 .nsga-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 0; padding: 0; margin: 18px 0; min-width: 0; font-size: 14px; }
 .nsga-controls legend { font-weight: 600; margin-bottom: 10px; }
 .nsga-controls label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.nsga-controls select, .nsga-controls button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; font: inherit; background: transparent; color: var(--ink); }
-.nsga-controls select { background: var(--paper, #fff); }
-.nsga-controls option { background: var(--bg, #fff); color: var(--ink); }
+.nsga-controls .filter-select { flex: 1 1 9rem; max-width: 15rem; }
+.nsga-controls > button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; font: inherit; background: transparent; color: var(--ink); }
 .nsga-controls button { cursor: pointer; }
 .nsga-controls button:disabled { opacity: .45; cursor: default; }
 .nsga-controls button:hover:not(:disabled) { border-color: var(--accent); }
-.nsga-controls input { accent-color: var(--accent); min-height: 32px; }
 .nsga-controls .nsga-slider { width: 100%; }
-.nsga-slider input { flex: 1; min-width: 100px; }
+.nsga-slider .article-range { flex-basis: 100px; }
 .nsga-controls .nsga-check { min-height: 44px; }
 .nsga-explorer :is(button, input, select, .nsga-table-wrap):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .nsga-explorer .nsga-status { border-left: 3px solid var(--accent); padding: 10px 14px; margin: 18px 0; font-size: 14px; line-height: 1.9; }

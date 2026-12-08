@@ -12,6 +12,33 @@ import NoteCallout from '~/components/content/NoteCallout.vue'
 import NoteReveal from '~/components/content/NoteReveal.vue'
 import NoteCompare from '~/components/content/NoteCompare.vue'
 import PageEmbed from '~/components/content/PageEmbed.vue'
+import NoteTabs from '~/components/content/NoteTabs.vue'
+import NoteTheorem from '~/components/content/NoteTheorem.vue'
+import NoteLinkCard from '~/components/content/NoteLinkCard.vue'
+import ImageCompare from '~/components/content/ImageCompare.vue'
+import MathPlot from '~/components/content/MathPlot.vue'
+import DataChart from '~/components/content/DataChart.vue'
+import NoteGallery from '~/components/content/NoteGallery.vue'
+import NoteTimeline from '~/components/content/NoteTimeline.vue'
+import NoteInfobox from '~/components/content/NoteInfobox.vue'
+import NoteStepper from '~/components/content/NoteStepper.vue'
+import NoteQuiz from '~/components/content/NoteQuiz.vue'
+import NoteHotspots from '~/components/content/NoteHotspots.vue'
+import FileCard from '~/components/content/FileCard.vue'
+import NoteCitation from '~/components/content/NoteCitation.vue'
+import AudioPlayer from '~/components/content/AudioPlayer.vue'
+import StatCard from '~/components/content/StatCard.vue'
+import StatGroup from '~/components/content/StatGroup.vue'
+import CodeDiff from '~/components/content/CodeDiff.vue'
+import NumberedEquation from '~/components/content/NumberedEquation.vue'
+import EquationRef from '~/components/content/EquationRef.vue'
+import Flashcards from '~/components/content/Flashcards.vue'
+import DefinitionTooltip from '~/components/content/DefinitionTooltip.vue'
+import FormulaSteps from '~/components/content/FormulaSteps.vue'
+import VideoFigure from '~/components/content/VideoFigure.vue'
+import MapFigure from '~/components/content/MapFigure.vue'
+import CharacterSheet from '~/components/content/CharacterSheet.vue'
+import QuizGroup from '~/components/content/QuizGroup.vue'
 import '~/assets/css/article-technical.css'
 import '~/assets/css/article-inserts.css'
 
@@ -20,7 +47,10 @@ const proseComponents = {
   'tree-walk': TreeWalk, TreeWalk,
   'algebra-explorer': AlgebraExplorer, AlgebraExplorer,
   'nsga-explorer': NsgaExplorer, NsgaExplorer,
-  NoteCallout, NoteReveal, NoteCompare, PageEmbed,
+  NoteCallout, NoteReveal, NoteCompare, PageEmbed, NoteTabs, NoteTheorem, NoteLinkCard, ImageCompare, MathPlot, DataChart,
+  NoteGallery, NoteTimeline, NoteInfobox, NoteStepper, NoteQuiz, NoteHotspots, FileCard, NoteCitation,
+  AudioPlayer, StatCard, StatGroup, CodeDiff, NumberedEquation, EquationRef, Flashcards,
+  DefinitionTooltip, FormulaSteps, VideoFigure, MapFigure, CharacterSheet, QuizGroup,
   pre: ArticleCode, table: ArticleTable,
 }
 
@@ -242,6 +272,7 @@ watch(() => route.fullPath, async () => {
       <CopyArticleLink />
     </footer>
 
+    <FootnotePreview :article="articleContent" />
     <ImageLightbox
       v-model:open="lightboxOpen"
       v-model:index="lightboxIndex"

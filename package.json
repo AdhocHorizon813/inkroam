@@ -11,7 +11,10 @@
     "typecheck": "cross-env NODE_OPTIONS=--experimental-sqlite nuxt typecheck"
   },
   "dependencies": {
+    "@citation-js/core": "0.7.21",
+    "@citation-js/plugin-bibtex": "0.7.21",
     "@nuxt/content": "3.16.0",
+    "diff": "8.0.4",
     "dompurify": "3.4.16",
     "fflate": "0.8.3",
     "html-to-image": "1.11.13",

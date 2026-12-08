@@ -156,7 +156,7 @@
   color: var(--modern-ink);
 }
 :root[data-visual='modern'] .article-content img { border-radius: 14px; }
-:root[data-visual='modern'] .article-content figcaption { color: var(--modern-muted); font-family: var(--sans); }
+:root[data-visual='modern'] .article-content figcaption:where(:not(.prose-insert__title)) { color: var(--modern-muted); font-family: var(--sans); }
 :root[data-visual='modern'] .article-end { border-top-color: var(--modern-line); }
 :root[data-visual='modern'] .article-end > span {
   background: var(--modern-ink);

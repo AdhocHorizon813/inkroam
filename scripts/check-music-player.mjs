@@ -6,6 +6,7 @@ import { Window } from 'happy-dom'
 import { compileScript, parse, compileStyle } from '@vue/compiler-sfc'
 import postcss from 'postcss'
 import * as music from '../app/utils/music.ts'
+import * as audioFocus from '../app/utils/audio-focus.ts'
 
 const window = new Window({ url: 'http://localhost/inkroam/' })
 const { document, localStorage } = window
@@ -54,6 +55,7 @@ const tags = { title: 'Imported title', artist: 'Local artist', album: 'Fixture 
 const modules = new Map([
   ['vue', { ...vue, Transition: passThrough }],
   ['~/utils/music', music],
+  ['~/utils/audio-focus', audioFocus],
   ['~/utils/music-tags', { readMusicTags: async () => tags }],
   ['~/utils/glass-surfaces', { vExperimentalGlass: {}, vGlassPresence: {} }],
   ['~/components/MusicArtwork.vue', { render: () => null }],

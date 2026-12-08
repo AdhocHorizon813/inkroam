@@ -28,10 +28,18 @@ export default defineNuxtConfig({
       markdown: {
         highlight: {
           theme: { default: 'github-light', dark: 'github-dark' },
-          langs: ['c', 'cpp', 'python', 'matlab', 'js', 'jsx', 'json', 'ts', 'tsx', 'vue', 'css', 'html', 'bash', 'md', 'mdc', 'yaml'],
+          langs: ['c', 'cpp', 'python', 'matlab', 'js', 'jsx', 'json', 'ts', 'tsx', 'vue', 'css', 'html', 'bash', 'md', 'mdc', 'yaml', 'diff'],
         },
-        remarkPlugins: { 'remark-math': {} },
-        rehypePlugins: { 'rehype-katex': {} },
+        remarkPlugins: {
+          'remark-math': {},
+          [new URL('./scripts/lib/remark-code-diff.mjs', import.meta.url).href]: {},
+        },
+        rehypePlugins: {
+          'rehype-katex': {},
+          [new URL('./scripts/lib/rehype-equation-refs.mjs', import.meta.url).href]: {},
+          [new URL('./scripts/lib/rehype-article-resources.mjs', import.meta.url).href]: {},
+          [new URL('./scripts/lib/rehype-article-resources.mjs', import.meta.url).href]: {},
+        },
       },
     },
   },

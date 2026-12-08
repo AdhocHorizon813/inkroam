@@ -317,7 +317,7 @@ async function exportArticle(format: 'pdf' | 'png') {
       <div class="article-tools__clip">
       <div id="article-find-panel" v-glass-presence="mode === 'find'" v-experimental-glass="mode === 'find'" data-glass-module="tools" class="article-tools__panel dropdown-surface" role="search" aria-label="当前正文查找" :inert="mode !== 'find'">
         <label class="visually-hidden" for="article-find-input">在当前正文中查找</label>
-        <input id="article-find-input" ref="field" v-model="query" type="search" placeholder="在这篇正文中查找" @keydown.enter.prevent="move($event.shiftKey ? -1 : 1)">
+        <input id="article-find-input" ref="field" v-model="query" class="article-text-field" type="search" placeholder="在这篇正文中查找" @keydown.enter.prevent="move($event.shiftKey ? -1 : 1)">
         <span class="article-tools__count" role="status">{{ count ? `${current + 1} / ${count}` : query.trim() ? '无匹配' : '输入关键词' }}</span>
         <button type="button" :disabled="!count" @click="move(-1)">上一处</button>
         <button type="button" :disabled="!count" @click="move(1)">下一处</button>
@@ -406,8 +406,7 @@ async function exportArticle(format: 'pdf' | 'png') {
 :global(:root[data-visual='modern'][data-depth] .article-tools .dropdown-surface) { background-image: none; }
 .article-tools__panel--export { display: grid; grid-template-columns: minmax(0, 380px) repeat(3, max-content); align-items: end; }
 .article-tools__panel--export .article-tools__status { grid-column: 1 / -1; contain: inline-size; }
-:where(.article-tools) input,:where(.article-tools) select { min-width: 0; max-width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
-:where(.article-tools) input { flex: 1 1 210px; font-size: 16px; }:where(.article-tools) select { flex: 1 1 180px; }:where(.article-tools) option { background: var(--paper); color: var(--ink); }
+.article-tools__panel > .article-text-field { flex: 1 1 210px; }
 .article-tools__scope { flex: 0 1 380px; min-width: 0; width: 100%; }
 .article-tools__count { color: var(--muted); font-variant-numeric: tabular-nums; }.article-tools__status { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 12px; }
 :where(.article-tools) :is(button,input,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

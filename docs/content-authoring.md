@@ -79,6 +79,63 @@ archiveFolder: math/linear-algebra
 ::
 ```
 
+### 扩展组件与数学绘图
+
+以下接口供公开文章与课程笔记使用。完整、可复制的 MDC 源码见 [正文组件试验页](../content/posts/component-gallery.md)。组件内的段落、公式、图片继续使用原本的 Markdown 写法。
+
+| 想表达的内容 | 作者接口 | 阅读与导出 |
+| --- | --- | --- |
+| 同一问题的几种讲法 | `::note-tabs{labels="直观,推导"}`，按顺序填写 `#tab-1`、`#tab-2`，每个标签对应一个插槽 | 方向键切换，Home / End 跳到两端。静态 HTML 和正文导出列出所有页签 |
+| 定理、定义或反例 | `::note-theorem{kind="命题" number="1" title="距离缩放" id="affine-distance"}`，正文用 `#statement`，证明用可选的 `#proof` | 省略编号时按文内顺序分配，避开手写编号。`:theorem-ref{to="#affine-distance"}` 引用定理，悬停或聚焦可预览陈述 |
+| 简短注释 | 正文中写 `[^distance]`，另起段写 `[^distance]: 注释内容` | 鼠标悬停、键盘聚焦或触屏轻点可预览注释。桌面点击直接跳转；触屏可再点编号或选「跳到原文」。文末回链返回引用处，两端均留出导航栏空间 |
+| 推荐延伸阅读 | `::note-link-card{to="/posts/component-gallery"}`，默认插槽可以填写推荐理由 | 从公开内容集合读取标题、摘要和阅读时间。站外 HTTP(S) 链接由作者提供 `title` 和 `description` |
+| 对比处理前后 | `::image-compare{before="原片" after="黑白" after-filter="grayscale"}`，在 `#before` 放原片即可。已有处理后的图片时可省略滤镜，在 `#after` 放同一原片、同一裁切的处理结果 | 拖动图下滑条或按方向键，图中分界线随之移动。静态 HTML 和导出依次呈现两个状态及说明 |
+| 从公式生成曲线 | `::math-plot` 的 YAML 属性 `expression` 用于计算。可在 `#formula` 插槽用 `$...$` 写读者看到的数学式 | 初始曲线可静态呈现。导出采用读者当前参数、曲线及数值 |
+| 从观测值画图 | `::data-chart` 配合 YAML 属性块 | 折线按输入顺序连接。空值断线，可展开原始表格，导出时表格展开 |
+| 图片画廊 | `::note-gallery` 中每张 Markdown 图片独占一段 | 自动换列，图片沿用文章灯箱 |
+| 图上标注 | `::note-hotspots` 的 `#image` 放一张图片，`points` 为含 `x, y, label` 的数组 | 坐标为从左上角算起的百分比。可用 `#point-1` 等插槽补充说明，静态正文和导出列出所有标注 |
+| 时间线 | 在 `::note-timeline` 中写 Markdown 有序列表 | 按作者给出的顺序呈现，事件中可以使用公式、链接及图片 |
+| 信息框 | `::note-infobox` 提供标题和 `fields` 数组，每项含 `label, value` | 适合模型假设、人物或作品资料。需要排版的公式放在默认插槽 |
+| 逐步推演 | `::note-stepper{title="推导"}`，每步写在 `#step-1`、`#step-2` 等插槽 | 可前后翻步或直接选步。YAML 设置 `cumulative: true` 可保留前面各步；导出依次列出全部步骤 |
+| 自测 | `::note-quiz` 配置 `title, options, answer`，解析放在 `#explanation` | 答案用选项原文；单个字符串为单选，字符串数组为多选。判断题给两个选项。简单填空省略选项，答案使用字符串，去除首尾空白后精确匹配。提交后显示解析，导出包含答案 |
+| 文件下载 | `::file-card{src="/pdfs/..." title="练习" type="PDF"}` | 文件放在 `public` 下，填写站内根路径，可在插槽写说明 |
+| 文献条目 | `::note-citation{author="作者" year="2026" title="题名"}`，可选 `url` | 引用位置由作者决定，可结合正文脚注使用 |
+| 编号公式 | 在 `::numbered-equation{id="eq-heat" number="2.7"}` 内使用普通的独立行 `$$` 数学块。ID 以英文字母开头，可用数字、下划线、短横线，在该文章内唯一 | 右侧编号是固定链接。作者指定编号，增删其他公式不会导致它变化 |
+| 行内引用公式 | 写 `:equation-ref{to="#eq-heat"}`。同篇引用在构建时读取目标编号，允许先引用后定义。跨篇用文章或笔记的完整站内路径加锚点，并填写目标的 `number` | 点击沿用正文锚点滚动，导航栏下方显示目标公式 |
+| 翻卡复习 | `::flashcards{title="复习"}`，每张卡成对填写 `#front-1` 和 `#back-1` 等插槽，支持 Markdown 公式及图片 | 按编号顺序复习。换卡从题面开始，静态正文与导出按顺序保留所有题面和答案 |
+| 正文音频 | `::audio-player` 填写 `title` 和指向 public 音频文件的站内路径 `src`。文字转录放在默认插槽 | 点击播放后加载，可定位和调速。正文音频与全站音乐互斥播放，导出保留标题、原文件链接和转录 |
+| 数值指标 | `::stat-card` 填写 `label, value`，可选 `unit, baseline, caption, source`。需要链接的出处可写在默认插槽 | 比较基准写明对象、数值和单位。多个指标可放进 `::stat-group`，内层卡片使用 MDC 的三级冒号，随阅读栏宽度自动换列 |
+| 代码差异 | 使用语言为 `diff` 的 Markdown 围栏 | 每行以 `+`、`-` 或空格开头，复用代码块高亮与复制 |
+| 对比两份代码 | 在 `::code-diff` 的 `#before` 和 `#after` 插槽中各放一个带语言的完整代码围栏 | 构建时自动计算统一差异。宽栏并排、窄栏优先显示差异；选择「完整版本」可单独复制修改后的代码。导出保留两份源码 |
+
+**函数绘图。** 必填 `title` 和 `expression`。自变量是 `x`，参数通过 `parameters` 数组声明，每项含 `name, min, max, step, value`，可选中文 `label`。坐标范围由 `xMin, xMax, yMin, yMax` 给定。表达式支持数字、圆括号、显式乘除加减、幂 `^`、常数 `pi, e` 和单参数函数 `sin, cos, tan, exp, log, sqrt, abs`。例如 `exp(-a*x)*sin(x)` 可用于观察衰减振荡。参数在每个图中独立。组件固定采样 481 点，定义域外或越过纵向窗口的采样点会断线；采样图不能用来判定函数连续性，尖峰和高频振荡可能漏采。
+
+可选的 `metrics` 接受最多八个命名读数，每项含 `label` 和 `expression`。读数使用当前参数，不能引用横坐标 `x`。试验页的正弦波与热传导示例展示了同一组件如何驱动不同课程的曲线和读数。
+
+要画圆周等参数曲线，用 `xExpression` 和 `expression` 分别描述横纵坐标。此时自变量是 `t`，取值范围由 `tMin`、`tMax` 指定，默认从 0 到 2π。参数曲线使用正方形画布，横纵坐标范围取相同跨度时等比例显示。试验页的圆周与范数单位球采用同一接口。
+
+**多曲线绘图。** 主曲线仍写在 `expression`，用 `label` 命名。用 `curves` 数组再添加最多三项，每项含 `label, expression`，同图曲线共用参数和横坐标。设 `grid: true` 显示网格，`xLabel, yLabel` 标注坐标轴。图下可保存当前图的 SVG 或三倍尺寸 PNG。
+
+**数据图表。** 折线、散点、分组柱状图分别使用 `mode: line | scatter | bar`。提供标题、`columns` 和 `rows`，首列是数值横坐标，后续一至四列为系列。缺测写 `null`，零值写 `0`。数值时间戳可设 `sortX: true` 按时间连线，原始表保留录入顺序。直方图使用 `mode: histogram` 和一维数值数组 `samples`，`bins` 指定等宽分箱数（1 至 100），显示频数，最大样本归最后一箱。可选 `source, xLabel, yLabel, xMin, xMax, yMin, yMax`。点击图例切换系列，横轴可围绕中心缩放，保存按钮导出当前图像。
+
+### 复习、引用与媒体
+
+| 写作需求 | 正文接口 |
+| --- | --- |
+| 成组自测 | 在 `::quiz-group{title="章节自测"}` 中嵌套 `:::note-quiz`。整组统一提交，每题等权，未作答计零。独立题用 `feedback: instant` 开启即时反馈；`explanations` 按选项原文映射错因。填空的 `answer` 数组表示任一可接受答案，有选项时数组表示多选。 |
+| 公式变换 | `::formula-steps{title="推导"}` 的 `#step-1` 写等式，`#reason-1` 写这一步依据，依次编号。读者可逐步高亮当前变换，所有步骤保留在正文中。 |
+| 术语解释 | `:definition-tooltip[术语]{to="#definition-id"}` 从同文目标预览解释。跨文使用完整站内路径及锚点，填写 `description` 作为预览。 |
+| 引用文献库 | 文件置于 `public` 下，用 `::note-bibliography{src="/references/library.bib"}` 指定文献表位置；也可使用 CSL JSON 对象或数组。正文写 `:cite-ref{target="文献键"}`，依首次出现顺序编号。没有行内引用时列出整库。手工 `note-citation` 填写 `id` 后也可引用；一篇只放一个文献表。 |
+| 视频与字幕 | `::video-figure` 填写 `title, src`，可选 `poster, captions, lang`。字幕使用 WebVTT，默认插槽写说明或转录。媒体文件使用站内根路径。 |
+| 地图 | `::map-figure` 填写 `title, src, alt`，使用本地静态底图。可选 `attribution` 和 `points`（每项含百分比 `x, y` 及 `label`）。各地点说明使用 `#point-1` 等插槽。 |
+| 角色档案 | `::character-sheet` 填写 `name`，可选站内肖像 `portrait` 以及 `fields` 键值数组，正文放在默认插槽。 |
+
+**媒体与排版选项。** `note-gallery` 可选 `layout: grid | carousel | focus`、`title` 和裁切比例 `ratio`。原有 Markdown 图片继续可用，也可提供 `images` 数组（每项含站内 `src, alt`，可选 `caption`）。图片对比用 `initial` 指定起始百分比，`direction: horizontal` 改为水平分界线，`ratio` 和 `align` 控制裁切及对齐。热点图支持上一处、下一处与完整地点列表。
+
+`note-link-card` 支持 `layout: compact | summary` 及 `cover`。站内摘要卡可显示日期、课程和阅读时间。`note-timeline` 默认为纵向，可指定 `layout: horizontal` 并使用 `events` 数组（每项含 `title, date`，可选 `end, description`），`#event-1` 等插槽可放图文。`note-infobox` 可指定 `cover, coverAlt`，用 `float: true` 让宽屏文字绕排。
+
+`audio-player` 可提供预先计算的归一化振幅数组 `peaks` 绘制静态波形。`file-card` 在构建时读取站内公开文件的实际字节数，无法找到文件时省略大小。正文音频和视频导出为原文件链接与文字说明。
+
 ## 数据结构讲义的实测输出与交互
 
 每个裸`c`围栏需是含`int main(void)`的完整独立程序。短示例放在相应知识点旁，解释变量、输入约束和每步状态，不集中堆到文末。
