@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InlineFormula from '~/components/InlineFormula.vue'
 import { matrixFacts, transformPoint, symmetricSpectrum, quadraticContour, polynomialValue, polynomialDerivative, polynomialRootFacts, type Point } from '~/utils/algebra-explorer'
 
 const props = withDefaults(defineProps<{ mode?: 'matrix' | 'quadratic' | 'polynomial' }>(), { mode: 'matrix' })
@@ -28,6 +29,13 @@ const curve = (derivative: boolean) => Array.from({ length: 361 }, (_, index) =>
 const polynomialCurve = computed(() => points(curve(false)))
 const derivativeCurve = computed(() => points(curve(true)))
 const number = (value: number) => Math.abs(value) < 1e-10 ? '0' : Number(value.toFixed(3)).toString()
+const matrixTex = computed(() => {
+  const lowerLeft = props.mode === 'quadratic' ? b.value : c.value
+  return String.raw`A=\begin{bmatrix}
+    ${number(a.value)} & ${number(b.value)} \\
+    ${number(lowerLeft)} & ${number(d.value)}
+  \end{bmatrix}`
+})
 const summary = computed(() => props.mode === 'matrix'
   ? `行列式 ${number(facts.value.determinant)}；面积倍率 ${number(Math.abs(facts.value.determinant))}；秩 ${facts.value.rank}。`
   : props.mode === 'quadratic'
@@ -48,8 +56,10 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
 <template>
   <figure class="algebra-explorer" :aria-labelledby="`${uid}-title`">
     <figcaption :id="`${uid}-title`" class="prose-insert__title">{{ title }}</figcaption>
-    <p v-if="mode === 'matrix'" class="algebra-formula">A = [ {{ number(a) }}, {{ number(b) }} ; {{ number(c) }}, {{ number(d) }} ]</p>
-    <p v-else-if="mode === 'quadratic'" class="algebra-formula">q(x, y) = ax² + 2bxy + dy²；A = [ {{ number(a) }}, {{ number(b) }} ; {{ number(b) }}, {{ number(d) }} ]</p>
+    <p v-if="mode !== 'polynomial'" class="algebra-formula algebra-matrix">
+      <InlineFormula v-if="mode === 'quadratic'" tex="q(x,y)=ax^2+2bxy+dy^2" />
+      <InlineFormula :tex="matrixTex" />
+    </p>
     <p v-else class="algebra-formula">pₜ(x) = (x − 1)²(x − t)；p′ₜ(x) = (x − 1)(3x − 2t − 1)</p>
     <div class="algebra-layout">
       <svg viewBox="0 0 480 480" class="algebra-plot" role="img" :aria-labelledby="`${uid}-svg-title ${uid}-svg-desc`">
@@ -125,6 +135,7 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
 .algebra-explorer { --algebra-blue: #4f72c9; --algebra-orange: #b8734f; margin: 2em 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); font-family: var(--sans); }
 :global(:root[data-color-mode='dark'] .algebra-explorer) { --algebra-blue: #9cb9ff; --algebra-orange: #f2ac77; }
 .algebra-formula { font-size: 14px; overflow-wrap: anywhere; }
+.algebra-matrix { display: flex; flex-wrap: wrap; align-items: center; gap: .5em 1.5em; font-size: 1em; color: inherit; }
 .algebra-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .algebra-plot { display: block; width: 100%; max-width: 480px; height: auto; margin-inline: auto; overflow: hidden; }
 .algebra-plot text { fill: var(--ink); font-size: 14px; font-family: var(--sans); }

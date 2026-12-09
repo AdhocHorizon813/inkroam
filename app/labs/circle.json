@@ -1,0 +1,74 @@
+{
+  "protocol": 1,
+  "state": {
+    "r": {
+      "min": 0.5,
+      "max": 5,
+      "initial": 2,
+      "step": 0.1
+    }
+  },
+  "derived": {
+    "area": "pi*r^2",
+    "perimeter": "2*pi*r"
+  },
+  "layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "grid",
+        "children": [
+          {
+            "type": "slider",
+            "label": "半径",
+            "bind": "r"
+          },
+          {
+            "type": "number",
+            "label": "精确输入",
+            "bind": "r"
+          }
+        ]
+      },
+      {
+        "type": "grid",
+        "children": [
+          {
+            "type": "plot",
+            "label": "圆的边界",
+            "x": "r*cos(t)",
+            "y": "r*sin(t)",
+            "xRange": [-5.5, 5.5],
+            "yRange": [-5.5, 5.5],
+            "formula": "x^2+y^2=@{r}^2"
+          },
+          {
+            "type": "stack",
+            "children": [
+              {
+                "type": "value",
+                "label": "面积",
+                "read": "area"
+              },
+              {
+                "type": "value",
+                "label": "周长",
+                "read": "perimeter"
+              },
+              {
+                "type": "button",
+                "label": "将半径设为 3",
+                "action": "set",
+                "target": "r",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "reset"
+      }
+    ]
+  }
+}

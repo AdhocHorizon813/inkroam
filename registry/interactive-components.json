@@ -1,0 +1,175 @@
+{
+  "protocol": 1,
+  "components": {
+    "text": {
+      "required": [
+        "text"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "math": {
+      "required": [
+        "tex"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "slider": {
+      "required": [
+        "label",
+        "bind"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "number": {
+      "required": [
+        "label",
+        "bind"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "select": {
+      "required": [
+        "label",
+        "bind"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "radio": {
+      "required": [
+        "label",
+        "bind"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "toggle": {
+      "required": [
+        "label",
+        "bind"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "button": {
+      "required": [
+        "label",
+        "target",
+        "action"
+      ],
+      "optional": [
+        "value",
+        "when"
+      ]
+    },
+    "progress": {
+      "required": [
+        "label",
+        "read",
+        "max"
+      ],
+      "optional": [
+        "when"
+      ]
+    },
+    "value": {
+      "required": [
+        "label",
+        "read"
+      ],
+      "optional": [
+        "precision",
+        "when"
+      ]
+    },
+    "reset": {
+      "required": [],
+      "optional": [
+        "when"
+      ]
+    },
+    "plot": {
+      "required": [
+        "label",
+        "y",
+        "xRange",
+        "yRange"
+      ],
+      "optional": [
+        "x",
+        "domain",
+        "xLabel",
+        "yLabel",
+        "formula",
+        "curves",
+        "when"
+      ]
+    },
+    "quiz": {
+      "required": [
+        "label",
+        "options",
+        "answer"
+      ],
+      "optional": [
+        "choice",
+        "explanation",
+        "when"
+      ]
+    },
+    "steps": {
+      "required": [
+        "label",
+        "steps"
+      ],
+      "optional": [
+        "position",
+        "cumulative",
+        "when"
+      ]
+    },
+    "chart": {
+      "required": [
+        "label",
+        "columns",
+        "rows"
+      ],
+      "optional": [
+        "mode",
+        "xLabel",
+        "yLabel",
+        "source",
+        "when"
+      ]
+    },
+    "stack": {
+      "required": [
+        "children"
+      ],
+      "optional": [
+        "columns",
+        "when"
+      ]
+    },
+    "grid": {
+      "required": [
+        "children"
+      ],
+      "optional": [
+        "columns",
+        "when"
+      ]
+    }
+  }
+}

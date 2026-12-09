@@ -1,9 +1,17 @@
 <script setup lang="ts">
-defineProps<{ title: string; cumulative?: boolean }>()
+const props = defineProps<{ title: string; cumulative?: boolean; position?: number }>()
+const emit = defineEmits<{ 'update:position': [value: number] }>()
 const slots = useSlots()
 const steps = Object.keys(slots).filter(key => /^step-[1-9]\d*$/.test(key))
   .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
-const current = ref(0)
+const local = ref(0)
+const current = computed({
+  get: () => props.position === undefined ? local.value : props.position - 1,
+  set(index: number) {
+    local.value = index
+    emit('update:position', index + 1)
+  },
+})
 const options = steps.map((_, i) => ({ value: String(i), label: `第 ${i + 1} / ${steps.length} 步` }))
 const ready = ref(false)
 onMounted(() => { ready.value = true })

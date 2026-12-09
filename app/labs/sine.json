@@ -1,0 +1,71 @@
+{
+  "protocol": 1,
+  "state": {
+    "a": {
+      "min": 0,
+      "max": 3,
+      "initial": 1,
+      "step": 0.1
+    },
+    "w": {
+      "min": 0.5,
+      "max": 4,
+      "initial": 1,
+      "step": 0.25
+    }
+  },
+  "derived": {
+    "period": "2*pi/w",
+    "active": "min(1,10*a)"
+  },
+  "layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "grid",
+        "children": [
+          {
+            "type": "slider",
+            "label": "振幅",
+            "bind": "a"
+          },
+          {
+            "type": "slider",
+            "label": "角频率",
+            "bind": "w"
+          }
+        ]
+      },
+      {
+        "type": "plot",
+        "label": "正弦波",
+        "y": "a*sin(w*x)",
+        "xRange": [-6.3, 6.3],
+        "yRange": [-3.2, 3.2],
+        "formula": "y=@{a}\\sin(@{w}x)",
+        "xLabel": "x (rad)",
+        "yLabel": "y"
+      },
+      {
+        "type": "value",
+        "label": "基波周期",
+        "read": "period",
+        "when": {
+          "variable": "active",
+          "equals": 1
+        }
+      },
+      {
+        "type": "text",
+        "text": "振幅为零时函数恒为零，没有最小正周期。",
+        "when": {
+          "variable": "active",
+          "equals": 0
+        }
+      },
+      {
+        "type": "reset"
+      }
+    ]
+  }
+}

@@ -4,6 +4,8 @@
 
 可直接查看[正文组件试验页](../content/posts/component-gallery.md)并复制其中的写法。
 
+若多处读数、公式、图形需要共用一组参数，请使用 [交互容器与配置协议](interactive-content.md)。
+
 ### 通用页面嵌入接口
 
 在正文任意位置使用 `::page-embed`。必填的 `src` 是目标地址，`title` 为窗口提供可访问名称，也用作独立打开时的链接文字。

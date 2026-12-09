@@ -37,7 +37,7 @@ export default defineNuxtConfig({
         rehypePlugins: {
           'rehype-katex': {},
           [new URL('./scripts/lib/rehype-equation-refs.mjs', import.meta.url).href]: {},
-          [new URL('./scripts/lib/rehype-article-resources.mjs', import.meta.url).href]: {},
+          [new URL('./scripts/lib/rehype-interactive-lab.mjs', import.meta.url).href]: {},
           [new URL('./scripts/lib/rehype-article-resources.mjs', import.meta.url).href]: {},
         },
       },
@@ -90,6 +90,9 @@ export default defineNuxtConfig({
     },
   },
   vite: {
+    optimizeDeps: {
+      include: ['zod/v4'],
+    },
     server: {
       // Git ignore does not protect Vite's /@fs endpoint, including phone-preview tunnels.
       fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.private/**'] },

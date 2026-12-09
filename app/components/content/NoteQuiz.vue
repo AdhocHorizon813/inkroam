@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { quizGroupKey } from '~/utils/quiz-group'
-const props = defineProps<{ title: string; options?: string[]; answer: string | string[]; feedback?: 'submit' | 'instant'; explanations?: Record<string,string> }>()
+const props = defineProps<{ title: string; options?: string[]; answer: string | string[]; feedback?: 'submit' | 'instant'; explanations?: Record<string,string>; choice?: number }>()
+const emit = defineEmits<{ 'update:choice': [value: number] }>()
 const group = inject(quizGroupKey, null)
 const id = useId()
 const ready = ref(false)
 const submitted = ref(false)
-const single = ref('')
+const local = ref('')
+const single = computed({
+  get: () => props.choice === undefined ? local.value : props.options?.[props.choice - 1] ?? '',
+  set(value: string) {
+    local.value = value
+    if (props.choice !== undefined && props.options) emit('update:choice', props.options.indexOf(value) + 1)
+  },
+})
+watch(() => props.choice, edit)
 const selected = ref<string[]>([])
 const multiple = computed(() => !!props.options?.length && Array.isArray(props.answer))
 const expected = computed(() => Array.isArray(props.answer) ? props.answer : [props.answer])

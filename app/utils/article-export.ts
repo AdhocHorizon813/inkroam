@@ -11,6 +11,14 @@ blockquote{border-left:2px solid #aaa;padding-left:16px;margin-left:0;color:#555
 .article-code pre{margin:0}.article-code span{color:var(--shiki-light,inherit)!important}
 .article-table,.article-diagram__viewport{overflow:visible!important;max-height:none!important}
 .article-diagram__svg svg{width:100%!important;min-width:0!important}
+.interactive-lab{margin:1.5em 0}
+.lab-layout{display:grid;gap:.75em}
+.lab-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(12rem,(100% + 1em) / var(--lab-columns,2) - 1em)),1fr))}
+.lab-layout>*{min-width:0;margin:0}
+.lab-control label,.lab-value{display:flex;align-items:baseline;gap:.65em}
+.interactive-lab .prose-quiz-option{display:block}
+.interactive-lab .prose-quiz-option[data-selected]{font-weight:bold}
+.interactive-lab .prose-plot>svg{display:block;width:100%;height:auto}
 .prose-hotspots__image{position:relative}
 .prose-hotspots__image :is(p,img){margin:0}
 .prose-hotspots__image img{display:block;width:100%}
@@ -29,6 +37,11 @@ export function exportFilename(title: string) {
 export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const clone = body.cloneNode(true) as HTMLElement
+  for (const option of clone.querySelectorAll('.interactive-lab .prose-quiz .prose-quiz-option')) {
+    const selected = option.querySelector<HTMLInputElement>('input')?.checked
+    option.toggleAttribute('data-selected', Boolean(selected))
+    option.prepend(selected ? '◉ ' : '○ ')
+  }
   clone.querySelectorAll('.prose-tab-list, .prose-image-slider, [data-export-omit]').forEach(control => control.remove())
   clone.querySelectorAll('.prose-tab-panel, .prose-tab-panel > strong, [data-export-reveal]').forEach(node => node.removeAttribute('hidden'))
   clone.querySelectorAll('.prose-image-compare.is-interactive').forEach(node => node.classList.remove('is-interactive'))

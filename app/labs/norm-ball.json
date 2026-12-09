@@ -1,0 +1,102 @@
+{
+  "protocol": 1,
+  "state": {
+    "p": {
+      "min": 0,
+      "max": 4,
+      "initial": 2,
+      "options": [
+        {
+          "value": 1,
+          "label": "p = 1"
+        },
+        {
+          "value": 2,
+          "label": "p = 2"
+        },
+        {
+          "value": 4,
+          "label": "p = 4"
+        },
+        {
+          "value": 0,
+          "label": "p = ∞"
+        }
+      ]
+    }
+  },
+  "derived": {
+    "finite": "min(1,p)"
+  },
+  "layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "select",
+        "label": "范数",
+        "bind": "p"
+      },
+      {
+        "type": "plot",
+        "label": "单位球边界",
+        "x": "cos(t)/(abs(cos(t))^p+abs(sin(t))^p)^(1/p)",
+        "y": "sin(t)/(abs(cos(t))^p+abs(sin(t))^p)^(1/p)",
+        "xRange": [-1.2, 1.2],
+        "yRange": [-1.2, 1.2],
+        "formula": "|x|^{@{p}}+|y|^{@{p}}=1",
+        "when": {
+          "variable": "finite",
+          "equals": 1
+        }
+      },
+      {
+        "type": "plot",
+        "label": "单位球边界",
+        "x": "cos(t)/max(abs(cos(t)),abs(sin(t)))",
+        "y": "sin(t)/max(abs(cos(t)),abs(sin(t)))",
+        "xRange": [-1.2, 1.2],
+        "yRange": [-1.2, 1.2],
+        "formula": "\\max(|x|,|y|)=1",
+        "when": {
+          "variable": "finite",
+          "equals": 0
+        }
+      },
+      {
+        "type": "text",
+        "text": "曼哈顿距离下，沿任意一条边移动，两坐标绝对值之和恒为 1。",
+        "when": {
+          "variable": "p",
+          "equals": 1
+        }
+      },
+      {
+        "type": "text",
+        "text": "欧氏距离只取决于到原点的直线距离，边界是圆。",
+        "when": {
+          "variable": "p",
+          "equals": 2
+        }
+      },
+      {
+        "type": "text",
+        "text": "沿对角线方向可以走得更远，边界向正方形的四角靠近。",
+        "when": {
+          "variable": "p",
+          "equals": 4
+        }
+      },
+      {
+        "type": "text",
+        "text": "最大值范数只看绝对值最大的坐标，边界是正方形。",
+        "when": {
+          "variable": "p",
+          "equals": 0
+        }
+      },
+      {
+        "type": "reset"
+      }
+    ]
+  }
+}

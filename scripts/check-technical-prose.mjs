@@ -9,6 +9,9 @@ import { checkStages } from './lib/check-stages.mjs'
 
 const stages = checkStages()
 
+const { checkInteractiveLabs } = await import('./lib/interactive-labs.mjs')
+await checkInteractiveLabs(stages)
+
 if (stages.source) {
   const component = readFileSync('app/components/content/ArticleCode.vue', 'utf8')
   /* 图标保持原来的 out-in 交换；文字状态（复制代码/已复制/请手动复制）自己做上下换位。 */

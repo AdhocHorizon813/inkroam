@@ -11,10 +11,11 @@ export function validPlotParameter(name: string) {
 }
 
 // Parse only arithmetic. Tokens outside the grammar remain visible to the parser.
-export function parsePlotExpression(source: string, names: ReadonlySet<string>) {
+export function parsePlotExpression(source: string, names: ReadonlySet<string>, dependencies?: Set<string>) {
   if (!source || source.length > 256) throw new Error('每个表达式需要 1 至 256 个字符。')
   const tokens = source.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z][A-Za-z0-9_]*|[^\s]/g) || []
   let position = 0
+  let depth = 0
   type Term = { evaluate: Expression; tex: string }
   function group(): Term {
     if (tokens[position++] !== '(') throw new Error('函数参数需要圆括号。')
@@ -23,6 +24,7 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>) 
     return result
   }
   function parse(min: number): Term {
+    if (++depth > 48) throw new Error('表达式嵌套过深。')
     const token = tokens[position++]
     let left: Term
     if (token === '+' || token === '-') {
@@ -35,16 +37,34 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>) 
     } else if (token && /^[\d.]/.test(token) && Number.isFinite(Number(token))) {
       const [base, exponent] = token.split(/[eE]/)
       left = { evaluate: () => Number(token), tex: exponent ? base + '\\times 10^{' + exponent + '}' : token }
+    } else if ((token === 'min' || token === 'max') && tokens[position] === '(') {
+      position++
+      const a = parse(0)
+      if (tokens[position++] !== ',') throw new Error(token + ' 需要两个参数。')
+      const b = parse(0)
+      if (tokens[position++] !== ')') throw new Error('缺少右括号。')
+      const fn = token === 'min' ? Math.min : Math.max
+      left = {
+        evaluate: vars => {
+          const first = a.evaluate(vars), second = b.evaluate(vars)
+          return Number.isFinite(first) && Number.isFinite(second) ? fn(first, second) : NaN
+        },
+        tex: '\\' + token + '\\left(' + a.tex + ',' + b.tex + '\\right)',
+      }
     } else if (token && functions.has(token)) {
       const fn = functions.get(token)!
       const argument = group()
       const arg = argument.tex
       const tex = token === 'sqrt' ? '\\sqrt{' + arg + '}' : token === 'abs' ? '\\left|' + arg + '\\right|'
         : '\\' + (token === 'log' ? 'ln' : token) + '\\left(' + arg + '\\right)'
-      left = { evaluate: vars => fn(argument.evaluate(vars)), tex }
+      left = { evaluate: vars => {
+        const value = argument.evaluate(vars)
+        return Number.isFinite(value) ? fn(value) : NaN
+      }, tex }
     } else if (token && constants.has(token)) {
       left = { evaluate: () => constants.get(token)!, tex: token === 'pi' ? '\\pi' : token }
     } else if (token && names.has(token)) {
+      dependencies?.add(token)
       left = { evaluate: vars => vars.get(token)!, tex: token.length === 1 ? token : '\\mathit{' + token.replaceAll('_', '\\_') + '}' }
     } else throw new Error('无法识别表达式中的 ' + (token ?? '空操作数'))
 
@@ -57,11 +77,12 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>) 
       const lhs = left
       const evaluate: Expression = vars => {
         const a = lhs.evaluate(vars), b = right.evaluate(vars)
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN
         switch (op) {
           case '+': return a + b
           case '-': return a - b
           case '*': return a * b
-          case '/': return a / b
+          case '/': return b === 0 ? NaN : a / b
           default: return a ** b
         }
       }
@@ -71,6 +92,7 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>) 
       else tex = lhs.tex + (op === '*' ? '\\cdot ' : op) + right.tex
       left = { evaluate, tex }
     }
+    depth--
     return left
   }
   const result = parse(0)

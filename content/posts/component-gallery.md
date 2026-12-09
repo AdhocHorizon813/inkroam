@@ -215,6 +215,24 @@ rows:
 ::nsga-explorer{mode="dominance"}
 ::
 
+## 让多个组件共用参数
+
+::interactive-lab{title="半径如何改变面积与周长" src="circle"}
+半径为 2 时，两项读数相同。把半径加倍，看看它们各自变成原来的几倍。
+::
+
+::interactive-lab{title="振幅和角频率分别改变什么" src="sine"}
+先固定振幅，数一数横轴上相邻两个波峰之间的距离。再把振幅降到零。
+::
+
+::interactive-lab{title="不同范数下的二维单位球" src="norm-ball"}
+切换范数，观察边界与坐标轴、对角线的交点。哪些点始终落在边界上？
+::
+
+::interactive-lab{title="至少成功一次的概率" src="binomial"}
+每次试验的成功概率相同。试着从分布图中读出至少成功一次的概率，再翻到第二步对照。
+::
+
 ## 图表、代码与表格
 
 ```mermaid

@@ -1,0 +1,118 @@
+{
+  "protocol": 1,
+  "state": {
+    "p": {
+      "min": 0,
+      "max": 1,
+      "step": 0.01,
+      "initial": 0.5
+    },
+    "stage": {
+      "min": 1,
+      "max": 2,
+      "initial": 1
+    },
+    "choice": {
+      "min": 0,
+      "max": 3,
+      "initial": 0
+    }
+  },
+  "derived": {
+    "q": "1-p",
+    "none": "q^3",
+    "one": "3*p*q^2",
+    "two": "3*p^2*q",
+    "three": "p^3",
+    "some": "1-none"
+  },
+  "layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "steps",
+        "label": "三次独立试验",
+        "position": "stage",
+        "steps": [
+          "改变单次成功概率，观察四根柱子的总高度。",
+          "从总概率中减去零次成功的概率，得到至少成功一次的概率。"
+        ]
+      },
+      {
+        "type": "slider",
+        "label": "单次成功概率",
+        "bind": "p"
+      },
+      {
+        "type": "chart",
+        "label": "成功次数的分布",
+        "mode": "bar",
+        "columns": [
+          "次数",
+          "概率"
+        ],
+        "rows": [
+          [
+            0,
+            {
+              "read": "none"
+            }
+          ],
+          [
+            1,
+            {
+              "read": "one"
+            }
+          ],
+          [
+            2,
+            {
+              "read": "two"
+            }
+          ],
+          [
+            3,
+            {
+              "read": "three"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "value",
+        "label": "至少成功一次的概率",
+        "read": "some",
+        "when": {
+          "variable": "stage",
+          "equals": 2
+        }
+      },
+      {
+        "type": "quiz",
+        "label": "单次成功概率为 0.5 时，至少成功一次的概率是多少？",
+        "options": [
+          "0.5",
+          "0.75",
+          "0.875"
+        ],
+        "choice": "choice",
+        "answer": "0.875",
+        "explanation": "三次全失败的概率是八分之一。"
+      },
+      {
+        "type": "button",
+        "action": "set",
+        "target": "p",
+        "value": 0.5,
+        "label": "回到单次概率 0.5",
+        "when": {
+          "variable": "choice",
+          "equals": 2
+        }
+      },
+      {
+        "type": "reset"
+      }
+    ]
+  }
+}

@@ -43,6 +43,7 @@ import '~/assets/css/article-technical.css'
 import '~/assets/css/article-inserts.css'
 
 const proseComponents = {
+  InteractiveLab: defineAsyncComponent(() => import('./content/InteractiveLab.vue')),
   'pdf-viewer': PdfViewer, PdfViewer,
   'tree-walk': TreeWalk, TreeWalk,
   'algebra-explorer': AlgebraExplorer, AlgebraExplorer,
