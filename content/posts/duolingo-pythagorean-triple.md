@@ -13,7 +13,7 @@ draft: false
 
 我做了 9 个单元，Jane 做了 16 个单元，一共 25 个。看着填满的紫色进度条，莫名觉得很舒服。
 
-![多邻国好友联盟任务：我完成了 9 个单元，Jane 完成了 16 个单元](/images/posts/duolingo-pythagorean-triple/friends-quest.webp){style="width: min(100%, 360px);" loading="lazy" decoding="async"}
+![多邻国好友联盟任务：我完成了 9 个单元，Jane 完成了 16 个单元](/images/posts/duolingo-pythagorean-triple/friends-quest.jpg){style="width: min(100%, 360px);" loading="lazy" decoding="async"}
 
 因为
 
@@ -26,7 +26,7 @@ $$
 我原本只是觉得勾股数很漂亮，直到和 GPT 聊起这 5 个点数，它提醒我：这不就是 $\sqrt{25}$ 吗？
 
 $$
-\boxed{\sqrt{3^2+4^2}=5}
+\boxed{\underbrace{\sqrt{\overbrace{3^2}^{\text{Link}}+\overbrace{4^2}^{\text{Jane}}}}_{\text{好友联盟任务}}=5}
 $$
 
 9、16、25、5，居然一个数字都没浪费。
