@@ -62,11 +62,13 @@ async function checkProtocol() {
 export async function checkInteractiveLabs(stages) {
   if (stages.source) await checkProtocol()
   if (!stages.built) return
-  const window = new Window({ settings: { disableJavaScriptEvaluation: true } })
+  const window = new Window()
   try {
     const html = readFileSync('.output/public/posts/component-gallery/index.html', 'utf8')
-    const doc = new window.DOMParser().parseFromString(html, 'text/html')
-    const labs = [...doc.querySelectorAll('.article-content .interactive-lab')]
+    // Keep Nuxt preload links detached so this SSR check never fetches page resources.
+    const template = window.document.createElement('template')
+    template.innerHTML = html
+    const labs = [...template.content.querySelectorAll('.article-content .interactive-lab')]
     assert(labs.length >= 4, 'The gallery must render the four labs before hydration')
     for (const lab of labs.slice(0, 4)) assert(lab.querySelector('.prose-plot svg'), lab.getAttribute('aria-label'))
     assert.equal(labs[0].querySelector('.lab-value output').textContent.trim(), '12.566')
