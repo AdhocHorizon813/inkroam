@@ -237,3 +237,26 @@
   border-block-start: 1px solid var(--line);
   padding-block-start: .65em;
 }
+/* Article audio rail. It reuses the music player's `.music-progress` class names
+   on purpose: the glass thumb (`data-glass-module="thumb"`), its z-index rules
+   and the `[data-liquid-glass-control]` styling all key off those names, so the
+   insert player gets the same optics and hit target instead of a parallel set of
+   selectors. Only layout is scoped here. */
+.prose-audio__controls .music-progress { position: relative; display: flex; align-items: center; flex: 1; min-width: 4rem; height: 24px; margin: 0; }
+.prose-audio__controls .music-progress__track { position: relative; display: block; width: 100%; height: 3px; border-radius: 99px; background: var(--line); }
+.prose-audio__controls .music-progress__fill {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--accent);
+  transform: scaleX(var(--music-progress, 0)); transform-origin: left center;
+}
+.prose-audio__controls .music-progress__ball-layer {
+  position: absolute; inset: 0;
+  transform: translate3d(calc(var(--music-progress, 0) * 100%), 0, 0);
+  will-change: transform;
+}
+.prose-audio__controls .music-progress__ball {
+  position: absolute; top: 50%; left: 0; width: 11px; height: 11px; margin-left: -5.5px;
+  border-radius: 50%; background: var(--ink); transform: translateY(-50%);
+}
+.prose-audio__controls .music-progress__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.prose-audio__controls .music-progress__input:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 99px; }
+
