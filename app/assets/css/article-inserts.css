@@ -117,7 +117,11 @@
   .prose-quiz-option input[type='radio']:not(:checked) {
     appearance: none;
     box-sizing: border-box;
-    border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+    /* Anchor the ring to the theme ink instead of `currentColor`: form controls do
+       not inherit the label's colour, they take the UA `color` that follows
+       `color-scheme` — which this site only sets for dark, so light mode kept a
+       pale ring. */
+    border: 1px solid color-mix(in srgb, var(--ink) 55%, transparent);
     border-radius: 50%;
     background: transparent;
   }

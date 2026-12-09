@@ -59,7 +59,9 @@ useSeoMeta({ title, description: '纸上漫游的全部文章与学习笔记，�
       <DirectoryEntry v-for="child in current.children" :key="child.path" :to="folderLink(child.path)"
         :title="child.title" :count="child.count" />
     </nav>
-    <TimelineArchive v-if="!browsing" :posts="archive.root.entries" />
+    <!-- The root timeline lists every published post, foldered or not: browsing
+         by folder is an extra view, not an exclusion from the archive. -->
+    <TimelineArchive v-if="!browsing" :posts="posts || []" />
     <TimelineArchive v-else-if="current?.path && current.entries.length" :posts="current.entries" />
     <p v-else-if="current && !current.children.length" class="section-empty">此目录为空。</p>
   </main>
