@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { vExperimentalGlass } from '~/utils/glass-surfaces'
 import { usePageScrollable } from '~/composables/usePageScrollable'
-import { onPageScroll, pageScrollTop, rememberScrollPosition, scrollPageTo } from '~/utils/page-scroll'
+import { leaveReadingPosition, onPageScroll, pageScrollTop, rememberScrollPosition, resolvePageScroller, scrollPageTo } from '~/utils/page-scroll'
 /* Explicit import on purpose: this environment cannot rewrite the .nuxt cache, so Nuxt's
    auto-import component manifest stays stale and <DepthReceivers /> resolves to nothing
    ("Failed to resolve component" + a hydration mismatch), leaving the whole receiver
@@ -148,21 +148,40 @@ function onDocumentClick(event: MouseEvent) {
 onMounted(() => document.addEventListener('click', onDocumentClick))
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 
-/* 回退/前进与刷新后的阅读位置：每次导航前记下当前页滚到哪，交给
-   app/router.options.ts 的 scrollBehavior 还原（vue-router 自带的记录只读 window）。 */
+// Save once scrolling settles, and flush immediately if the reader leaves sooner.
+let saveTimer: number | undefined
+function queueReadingPosition(event: Event) {
+  if (event.target !== document && event.target !== pageScroll.value) return
+  const scroller = resolvePageScroller()
+  if (event.target !== (scroller === document.scrollingElement ? document : scroller)) return
+  clearTimeout(saveTimer)
+  const path = router.currentRoute.value.fullPath
+  saveTimer = window.setTimeout(() => {
+    if (router.currentRoute.value.fullPath === path) rememberScrollPosition(path)
+  }, 120)
+}
+
 onMounted(() => {
-  stopNavigationGuard = router.beforeEach((_to, from) => { rememberScrollPosition(from.fullPath) })
+  stopNavigationGuard = router.beforeEach((to, from) => {
+    if (to.fullPath === from.fullPath) return
+    clearTimeout(saveTimer)
+    leaveReadingPosition(from.fullPath)
+  })
+  window.addEventListener('scroll', queueReadingPosition, { passive: true, capture: true })
   window.addEventListener('pagehide', saveReadingPosition)
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onBeforeUnmount(() => {
+  clearTimeout(saveTimer)
+  window.removeEventListener('scroll', queueReadingPosition, { capture: true })
   window.removeEventListener('pagehide', saveReadingPosition)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   stopNavigationGuard?.()
 })
 
 function saveReadingPosition() {
-  rememberScrollPosition(route.fullPath)
+  clearTimeout(saveTimer)
+  rememberScrollPosition(router.currentRoute.value.fullPath)
 }
 
 function onVisibilityChange() {

@@ -26,38 +26,145 @@ const POSITION_KEY = 'paper-trail-scroll-positions'
    搬进容器后恒为 0，所以自己按 fullPath 记一份。 */
 const POSITION_LIMIT = 60
 
-type Positions = Record<string, number>
+// Older sessions only stored the absolute scroll position.
+type ReadingPosition = { top: number; section: number; distance: number }
+type Positions = Record<string, number | ReadingPosition>
 
-let positions: Positions | undefined
+let memoryPositions: Positions | undefined
+let restoringKey: string | undefined
+let cancelRestore: (() => void) | undefined
 
-function readPositions(): Positions {
-  if (positions) return positions
-  try {
-    const stored = sessionStorage.getItem(POSITION_KEY)
-    positions = stored ? JSON.parse(stored) as Positions : {}
-  } catch {
-    /* 隐私模式读不出来就当没记过，回到顶部即可。 */
-    positions = {}
-  }
-  return positions
+// Same-origin embeds share the tab's sessionStorage, even during pagehide.
+function positionStorageKey() {
+  return window.self === window.top ? POSITION_KEY : POSITION_KEY + ':embedded'
 }
 
-export function rememberScrollPosition(key: string) {
+function positionKey(fullPath: string) {
+  const hashStart = fullPath.indexOf('#')
+  const path = hashStart < 0 ? fullPath : fullPath.slice(0, hashStart)
+  const normalized = path.replace(/^([^?]+)\/(?=\?|$)/, '$1')
+  return hashStart < 0 ? normalized : normalized + '#' + decodeHash(fullPath.slice(hashStart + 1))
+}
+
+function storedPosition(fullPath: string) {
+  const saved = readPositions()
+  return saved[positionKey(fullPath)] ?? saved[fullPath]
+}
+
+function readPositions(): Positions {
+  if (memoryPositions) return memoryPositions
+  // Other frames may have saved their positions since this document mounted.
+  try {
+    const stored = sessionStorage.getItem(positionStorageKey())
+    return stored ? JSON.parse(stored) as Positions : {}
+  } catch {
+    return {}
+  }
+}
+
+function readingLine() {
+  const scroller = resolvePageScroller()
+  const origin = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top
+  const root = document.documentElement
+  const offset = root.dataset.displayMode === 'focus' ? 0 : parseFloat(getComputedStyle(root).getPropertyValue('--anchor-offset')) || 0
+  return origin + offset
+}
+
+const sectionSelector = 'h2[id], h3[id], h4[id]'
+
+function capturePosition(): number | ReadingPosition {
+  const top = pageScrollTop()
+  const article = document.querySelector('.article-content')
+  if (!article || top <= 0) return top
+  const line = readingLine()
+  const bounds = article.getBoundingClientRect()
+  if (line < bounds.top || line >= bounds.bottom) return top
+  // Store a section index rather than heading text or IDs from private notes.
+  let section = -1
+  let distance = line - bounds.top
+  const headings = article.querySelectorAll(sectionSelector)
+  for (const [index, heading] of headings.entries()) {
+    const rect = heading.getBoundingClientRect()
+    if (!rect.height) continue
+    if (rect.top > line + 1) break
+    section = index
+    distance = line - rect.top
+  }
+  return { top, section, distance }
+}
+
+export function rememberScrollPosition(fullPath: string) {
+  const key = positionKey(fullPath)
+  if (restoringKey === key) return
+  const position = capturePosition()
   const saved = readPositions()
   delete saved[key]
-  saved[key] = pageScrollTop()
+  saved[key] = position
   const keys = Object.keys(saved)
   while (keys.length > POSITION_LIMIT) delete saved[keys.shift()!]
   try {
-    sessionStorage.setItem(POSITION_KEY, JSON.stringify(saved))
+    sessionStorage.setItem(positionStorageKey(), JSON.stringify(saved))
+    memoryPositions = undefined
   } catch {
-    /* 写不进去也不影响本次会话内的回退。 */
+    memoryPositions = saved
   }
 }
 
 export function savedScrollTop(key: string): number | undefined {
-  const value = readPositions()[key]
+  const saved = storedPosition(key)
+  const value = typeof saved === 'number' ? saved : saved?.top
   return typeof value === 'number' && value > 0 ? value : undefined
+}
+
+export function restoreReadingPosition(key: string, behavior: ScrollBehavior): boolean {
+  const saved = storedPosition(key)
+  if (saved === undefined) return false
+  cancelRestore?.()
+  restoringKey = positionKey(key)
+  const article = typeof saved === 'number' ? null : document.querySelector('.article-content')
+  const shell = document.querySelector('.site-shell')
+  let lastTarget: number | undefined
+  const restore = () => {
+    const current = pageScrollTop()
+    let top = typeof saved === 'number' ? saved : saved.top
+    if (article && typeof saved !== 'number') {
+      const section = saved.section < 0 ? article : article.querySelectorAll(sectionSelector)[saved.section]
+      const rect = section?.getBoundingClientRect()
+      if (rect?.height) top = current + rect.top + saved.distance - readingLine()
+    }
+    // Compare destinations, not animation progress. ResizeObserver also fires on first observation.
+    const target = Math.max(0, Math.min(top, pageMaxScroll()))
+    if (lastTarget !== undefined && Math.abs(lastTarget - target) <= 1) return
+    if (lastTarget !== undefined || Math.abs(current - target) > 1) scrollPageTo(target, behavior)
+    lastTarget = target
+  }
+  restore()
+  // Hydration can resize content above the reader. Stop correcting on user input.
+  const observer = new ResizeObserver(restore)
+  if (article) observer.observe(article)
+  if (shell) observer.observe(shell)
+  const controller = new AbortController()
+  const stop = () => {
+    restoringKey = undefined
+    cancelRestore = undefined
+    observer.disconnect()
+    controller.abort()
+    clearTimeout(timer)
+  }
+  cancelRestore = stop
+  const timer = window.setTimeout(stop, 1200)
+  for (const event of ['wheel', 'touchstart', 'pointerdown', 'popstate', 'hashchange']) {
+    window.addEventListener(event, stop, { signal: controller.signal, passive: true, capture: true })
+  }
+  window.addEventListener('keydown', event => {
+    if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) stop()
+  }, { signal: controller.signal, capture: true })
+  return true
+}
+
+export function leaveReadingPosition(fullPath: string) {
+  rememberScrollPosition(fullPath)
+  cancelRestore?.()
 }
 
 /* 本页锚点 > 自己记的阅读位置 > vue-router 给的历史位置 > 顶部。 */

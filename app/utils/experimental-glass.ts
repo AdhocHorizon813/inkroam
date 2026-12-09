@@ -56,6 +56,7 @@ export function mountExperimentalGlass() {
       property, value: host.style.getPropertyValue(property), priority: host.style.getPropertyPriority(property),
     }))
     const originalReady = host.getAttribute('data-liquid-glass-active')
+    const preload = host.hasAttribute('data-glass-preload')
 
     function destroy() {
       if (destroyed) return
@@ -64,6 +65,7 @@ export function mountExperimentalGlass() {
       readiness.disconnect()
       geometry?.disconnect()
       controller?.destroy()
+      if (preload) host.removeAttribute('data-glass-pending')
       host.removeAttribute('data-liquid-glass-dormant')
       if (originalReady === null) host.removeAttribute('data-liquid-glass-active')
       else host.setAttribute('data-liquid-glass-active', originalReady)
@@ -81,6 +83,7 @@ export function mountExperimentalGlass() {
       ready = true
       clearTimeout(timeout)
       host.setAttribute('data-liquid-glass-active', '')
+      if (preload) host.removeAttribute('data-glass-pending')
       readiness.disconnect()
     })
     readiness.observe(lens, { attributes: true, attributeFilter: ['style'] })
@@ -99,6 +102,10 @@ export function mountExperimentalGlass() {
         ...glassOptics(host.dataset.glassModule), ...currentGlassQuality(host.offsetWidth, host.offsetHeight, host.dataset.glassTheme, host),
       })
       measure()
+      if (preload) {
+        host.setAttribute('data-glass-pending', '')
+        controller.flush()
+      }
       geometry = new ResizeObserver(measure)
       geometry.observe(host)
       // Failure must leave a usable old-material control, never a blank surface.

@@ -273,7 +273,7 @@ watch(() => route.fullPath, async () => {
       <CopyArticleLink />
     </footer>
 
-    <FootnotePreview :article="articleContent" />
+    <FootnotePreview :key="post.path" :article="post.encryptedDocument ? privateContent : articleContent" />
     <ImageLightbox
       v-model:open="lightboxOpen"
       v-model:index="lightboxIndex"

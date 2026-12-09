@@ -87,7 +87,14 @@ assert.match(app, /<div ref="pageScroll" class="page-scroll">/)
 assert.match(error, /<div ref="pageScroll" class="page-scroll">/, 'The error page scrolls in the same container')
 assert.doesNotMatch(app, /window\.scrollY/, 'Header state must use the page scroller helper')
 assert.doesNotMatch(readFileSync('app/components/ArticleToc.vue', 'utf8'), /window\.scrollY/, 'TOC must use the page scroller helper')
-assert.doesNotMatch(app, /window\.addEventListener\('scroll'/, 'Scroll events do not bubble out of the container')
+// A container's scroll never bubbles, so the only window-level listener allowed
+// is the capture-phase one that saves reading positions — and it must filter by
+// event.target before doing any work.
+const windowScrollListeners = [...app.matchAll(/window\.addEventListener\('scroll',[^)]*\)/g)].map(match => match[0])
+assert(windowScrollListeners.every(call => call.includes('capture: true')),
+  'Scroll events do not bubble out of the container; a window listener must be capture-phase')
+assert.match(app, /if \(event\.target !== document && event\.target !== pageScroll\.value\) return/,
+  'A capture-phase scroll listener ignores events from other scrollers')
 
 const router = readFileSync('app/router.options.ts', 'utf8')
 assert.match(router, /scrollBehavior\(to, from, savedPosition\)/)

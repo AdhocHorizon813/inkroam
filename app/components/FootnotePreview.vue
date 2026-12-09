@@ -6,11 +6,21 @@ import { vExperimentalGlass } from '~/utils/glass-surfaces'
 const props = defineProps<{ article: HTMLElement | null }>()
 const router = useRouter()
 const id = useId()
-const bubble = ref<HTMLElement>()
-const previewBody = ref<HTMLElement>()
+type Preview = {
+  key: number
+  content: DocumentFragment
+  touch: boolean
+  element?: HTMLElement
+}
+const previews = shallowRef<Preview[]>([])
+const active = shallowRef<Preview>()
+const bySource = new Map<string | Element, Preview>()
+const byTouchSource = new Map<string | Element, Preview>()
+const bubble = computed(() => active.value?.element)
 const anchor = shallowRef<HTMLAnchorElement>()
 const tappedAnchor = shallowRef<HTMLAnchorElement | null>(null)
-const position = ref({ left: '0px', top: '0px' })
+const position = ref<{ left: string; top: string }>()
+let previewKey = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function cancelDismiss() { clearTimeout(timer) }
@@ -23,6 +33,8 @@ function dismiss() {
     else link.removeAttribute('aria-describedby')
   }
   anchor.value = undefined
+  active.value = undefined
+  position.value = undefined
   tappedAnchor.value = null
 }
 function scheduleDismiss() {
@@ -41,39 +53,64 @@ function linkAt(target: EventTarget | null) {
   if (!(target instanceof Element)) return null
   return target.closest<HTMLAnchorElement>('a[href]') ?? target.closest('sup')?.querySelector<HTMLAnchorElement>('a[href]')
 }
-function show(event: Event, tapped?: boolean) {
-  if (!tapped && event instanceof PointerEvent && event.pointerType === 'touch') return
-  const link = linkAt(event.target)
-  if (!link?.hash || !link.matches('[data-definition-ref], [data-footnote-ref], sup a')) return
+const referenceSelector = 'a[data-definition-ref], a[data-footnote-ref], sup a[href]'
+function prepare(link: HTMLAnchorElement, touch: boolean) {
+  if (!link.hash) return
   const definition = link.hasAttribute('data-definition-ref')
   const target = link.pathname === location.pathname ? findHashTarget(link.hash) : null
   const note = target?.querySelector('[data-theorem-statement]') ?? target
   const description = definition && link.dataset.preview
   if (!description && (!note || !props.article?.contains(note))) return
   if (!definition && !note?.closest('[data-footnotes], .footnotes') && !/^(?:user-content-)?fn[-:\d]/i.test(note?.id || '')) return
+  const source = description || note
+  if (!source) return
+  const cache = touch ? byTouchSource : bySource
+  const existing = cache.get(source)
+  if (existing) return existing
+  const content = document.createDocumentFragment()
+  function append(node: Node) {
+    if (node.nodeType === Node.TEXT_NODE) content.append(node.textContent ?? '')
+    if (!(node instanceof Element) || node.matches('[data-footnote-backref], .footnote-backref, .data-footnote-backref, script, style')) return
+    if (node.matches('.katex-display, .katex')) {
+      content.append(node.cloneNode(true))
+      return
+    }
+    node.childNodes.forEach(append)
+    if (node.matches('br, p, li')) content.append(' ')
+  }
+  if (typeof source === 'string') content.append(source)
+  else source.childNodes.forEach(append)
+  const preview: Preview = { key: ++previewKey, content, touch }
+  cache.set(source, preview)
+  return preview
+}
+
+// Populate the measured surface before its glass directive mounts.
+const vPreviewContent = {
+  beforeMount(el: HTMLElement, { value }: { value: Preview }) {
+    el.replaceChildren(value.content)
+  },
+}
+function show(event: Event, tapped = false) {
+  if (!tapped && event instanceof PointerEvent && event.pointerType === 'touch') return
+  const link = linkAt(event.target)
+  if (!link?.matches(referenceSelector)) return
+  const preview = prepare(link, tapped)
+  if (!preview) return
   cancelDismiss()
-  if (anchor.value === link) return
+  if (anchor.value === link && active.value === preview) return
   dismiss()
   anchor.value = link
+  active.value = preview
   link.setAttribute('aria-describedby', [link.getAttribute('aria-describedby'), id].filter(Boolean).join(' '))
-  nextTick(() => {
-    if (anchor.value !== link || !previewBody.value) return
-    const fragment = document.createDocumentFragment()
-    function append(node: Node) {
-      if (node.nodeType === Node.TEXT_NODE) fragment.append(node.textContent ?? '')
-      if (!(node instanceof Element) || node.matches('[data-footnote-backref], .footnote-backref, .data-footnote-backref, script, style')) return
-      if (node.matches('.katex-display, .katex')) {
-        fragment.append(node.cloneNode(true))
-        return
-      }
-      node.childNodes.forEach(append)
-      if (node.matches('br, p, li')) fragment.append(' ')
-    }
-    if (description) fragment.append(description)
-    else note?.childNodes.forEach(append)
-    previewBody.value.replaceChildren(fragment)
+  if (preview.element) {
+    preview.element.querySelector('.footnote-preview__surface')?.scrollTo(0, 0)
     place()
-  })
+  } else {
+    // References may also arrive after the article mounts, e.g. inside a step.
+    previews.value = [...bySource.values(), ...byTouchSource.values()]
+    nextTick(place)
+  }
 }
 function leave(event: MouseEvent | FocusEvent) {
   const link = anchor.value
@@ -115,6 +152,12 @@ function navigate(event: MouseEvent) {
 function keydown(event: KeyboardEvent) { if (event.key === 'Escape') dismiss() }
 watch(() => props.article, (article, _, onCleanup) => {
   if (!article) return
+  const touch = matchMedia('(any-pointer: coarse)').matches
+  for (const link of article.querySelectorAll<HTMLAnchorElement>(referenceSelector)) {
+    prepare(link, false)
+    if (touch) prepare(link, true)
+  }
+  previews.value = [...bySource.values(), ...byTouchSource.values()]
   const controller = new AbortController()
   const options = { signal: controller.signal, capture: true }
   article.addEventListener('pointerover', show, options)
@@ -131,7 +174,13 @@ watch(() => props.article, (article, _, onCleanup) => {
   window.addEventListener('scroll', event => {
     if (anchor.value && !(event.target instanceof Node && bubble.value?.contains(event.target))) dismiss()
   }, { ...options, capture: true, passive: true })
-  onCleanup(() => { controller.abort(); dismiss() })
+  onCleanup(() => {
+    controller.abort()
+    dismiss()
+    bySource.clear()
+    byTouchSource.clear()
+    previews.value = []
+  })
 }, { immediate: true, flush: 'post' })
 const route = useRoute()
 watch(() => route.fullPath, dismiss)
@@ -139,11 +188,14 @@ watch(() => route.fullPath, dismiss)
 
 <template>
   <Teleport to="#teleports">
-    <div v-if="anchor" :id="id" ref="bubble" class="footnote-preview" :role="tappedAnchor ? 'dialog' : 'tooltip'" :aria-label="tappedAnchor ? '注释预览' : undefined" :style="position"
+    <div v-for="preview in previews" :key="preview.key" :id="active === preview ? id : undefined"
+      :ref="el => { preview.element = el as HTMLElement | undefined }"
+      class="footnote-preview" :role="preview.touch ? 'dialog' : 'tooltip'" :aria-label="preview.touch ? '注释预览' : undefined"
+      :style="active === preview && position ? position : { visibility: 'hidden', left: '0', top: '0' }"
       @pointerenter="cancelDismiss" @pointerleave="!tappedAnchor && scheduleDismiss()">
-      <div v-experimental-glass="true" data-glass-module="tools" class="footnote-preview__surface dropdown-surface">
-        <div ref="previewBody" />
-        <a v-if="tappedAnchor === anchor" class="text-link" :href="anchor.href" @click.prevent="followPreview">跳到原文</a>
+      <div v-experimental-glass="true" data-glass-preload data-glass-module="tools" class="footnote-preview__surface dropdown-surface">
+        <div v-preview-content="preview" />
+        <a v-if="preview.touch" class="text-link" :href="active === preview ? anchor?.href : undefined" @click.prevent="followPreview">跳到原文</a>
       </div>
     </div>
   </Teleport>
@@ -154,6 +206,7 @@ watch(() => route.fullPath, dismiss)
   position: fixed; z-index: 100; width: max-content; max-width: min(28rem, calc(100vw - 16px));
   color: var(--ink); font: 400 .875rem/1.65 var(--sans);
 }
+.footnote-preview__surface[data-glass-pending] { visibility: hidden; }
 .footnote-preview__surface {
   max-height: 40dvh; overflow: auto; overflow-wrap: anywhere; padding: .7em 1em;
   border: 1px solid var(--line); border-radius: 12px; background: var(--paper);

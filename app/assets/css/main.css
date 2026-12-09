@@ -77,6 +77,11 @@ button { font: inherit; }
   color-scheme: dark;
 }
 
+:root[data-color-mode='dark'] :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 :root[data-visual='modern'] body {
   min-height: 100vh;
   /* hidden makes body a scrolling ancestor once html owns overflow-y.

@@ -1,6 +1,6 @@
 import type { RouterConfig } from '@nuxt/schema'
 import { START_LOCATION } from 'vue-router'
-import { resolveDestinationTop, scrollPageTo, scrollPageToWhenReady, scrollToHashWhenReady } from '~/utils/page-scroll'
+import { resolveDestinationTop, restoreReadingPosition, scrollPageTo, scrollPageToWhenReady, scrollToHashWhenReady } from '~/utils/page-scroll'
 import { scrollToPassageWhenReady } from '~/utils/passage-scroll'
 import { scrollToFootnote } from '~/utils/footnote-scroll'
 
@@ -16,6 +16,11 @@ export default {
      不要再动 window。锚点偏移沿用 Nuxt 的做法：交给目标元素的 scroll-margin-top。 */
   scrollBehavior(to, from, savedPosition) {
     const behavior = resolvedScrollBehavior()
+    if (import.meta.client && from === START_LOCATION) {
+      const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+      // A hash may refer to a chapter the reader has already scrolled past.
+      if (navigation?.type === 'reload' && restoreReadingPosition(to.fullPath, behavior)) return false as const
+    }
     const samePath = to.path.replace(/\/$/, '') === from.path.replace(/\/$/, '')
     const passage = typeof to.query.passage === 'string' && /^v1-[a-f0-9]{8}-[a-z0-9]+$/.test(to.query.passage) ? to.query.passage : ''
 
