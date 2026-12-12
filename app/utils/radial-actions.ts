@@ -8,6 +8,7 @@ export const RADIAL_ACTIONS = [
   // Same centered arcs as CopyArticleLink; leave room for the stroke at the left edge.
   { id: 'copy', label: '复制链接', path: 'm11.5 13 4-4m-6 6-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m2 3 1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0' },
   { id: 'export', label: '导出正文', path: 'M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4' },
+  { id: 'inkroom', label: '进入书房', path: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'search', label: '全站搜索', path: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6M6 10h7M9.5 6.5v7' },
   { id: 'top', label: '回到顶部', path: 'M5 4h14M12 21V8m-5 5 5-5 5 5' },
   { id: 'none', label: '留空', path: '' },

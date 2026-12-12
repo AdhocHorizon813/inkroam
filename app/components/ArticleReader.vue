@@ -151,6 +151,10 @@ const formatDate = (date: string) =>
    @nuxtjs/mdc, so clicks are delegated from the article container instead of
    overriding the prose component. */
 const articleContent = ref<HTMLElement | null>(null)
+const roomOpen = ref(false)
+const roomBody = computed(() => post.value?.encryptedDocument ? privateContent.value : articleContent.value)
+const InkRoom = defineAsyncComponent(() => import('./inkroom/InkRoom.vue'))
+watch([roomBody, readable, () => post.value?.path], () => { roomOpen.value = false })
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 const lightboxImages = ref<{ src: string, alt: string }[]>([])
@@ -226,6 +230,10 @@ watch(() => route.fullPath, async () => {
 
     <ArticleTools v-if="readable" :key="post.path" :content="post.encryptedDocument ? privateContent : articleContent" :title="displayedPost.title || post.title" :encrypted="!!post.encryptedDocument" :encrypted-document="post.encryptedDocument">
       <template #actions>
+        <button class="article-copy-action room-entry" data-radial-action="inkroom" type="button" aria-haspopup="dialog" @click="roomOpen = true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg>
+          <span>进入书房</span>
+        </button>
         <button data-radial-action="sidebar" class="article-copy-action article-sidebar-toggle" :class="{ 'is-collapsed': sidebarHidden }" type="button" :aria-label="sidebarHidden ? '展开侧栏' : '收起侧栏'" :aria-expanded="!sidebarHidden" aria-controls="article-sidebar" @click="toggleSidebar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path class="article-sidebar-toggle__arrow" d="m16 9-3 3 3 3" /></svg>
           <span class="article-sidebar-toggle__labels" aria-hidden="true">
@@ -275,6 +283,9 @@ watch(() => route.fullPath, async () => {
       <CopyArticleLink />
     </footer>
 
+    <Teleport v-if="roomOpen && readable && roomBody" to="body">
+      <InkRoom :body="roomBody" :title="displayedPost.title || post.title" :date="displayedPost.date ? formatDate(displayedPost.date) : ''" @close="roomOpen = false" />
+    </Teleport>
     <FootnotePreview :key="post.path" :article="post.encryptedDocument ? privateContent : articleContent" />
     <ImageLightbox
       v-model:open="lightboxOpen"
@@ -286,6 +297,7 @@ watch(() => route.fullPath, async () => {
 
 <style scoped>
 .article-grid { position: relative; }
+.room-entry { cursor: pointer; }
 .article-private-tag { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 6px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 :global(:root[data-visual='modern']) .article-private-tag { color: var(--modern-muted); }
 @media (max-width: 767.98px) { .article-private-tag { min-height: 44px; } }

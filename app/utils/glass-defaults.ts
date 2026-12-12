@@ -2,7 +2,7 @@ import type { GlassGlobalOverride, GlassPreferences } from './glass-settings'
 
 // User-tuned in Edge on 2026-10-29. Exact capture is archived in docs.
 // Factories return independent objects; applying defaults must not mutate them.
-type CapturedGroup = Exclude<keyof GlassPreferences, 'tools-track' | 'radial'>
+type CapturedGroup = Exclude<keyof GlassPreferences, 'tools-track' | 'radial' | 'inkroom'>
 const COMPONENT_DEFAULTS: Record<CapturedGroup, Omit<GlassPreferences['navbar'], 'ior'>> = {
   "navbar": {
     "aaScale": 1,
@@ -165,7 +165,12 @@ const GLOBAL_DEFAULTS = {
 export function createDefaultGlassPreferences(): GlassPreferences {
   const components = Object.fromEntries(Object.entries(COMPONENT_DEFAULTS).map(([id, value]) => [id, { ...value, ior: 1.5 }])) as Pick<GlassPreferences, CapturedGroup>
   // Start the new track item at the existing toolbar's captured parameters.
-  return { ...components, 'tools-track': { ...components.tools }, radial: { ...components.dropdown, clarity: 75 } }
+  return {
+    ...components,
+    'tools-track': { ...components.tools },
+    radial: { ...components.dropdown, clarity: 75 },
+    inkroom: { ...components.tools, clarity: 75 },
+  }
 }
 
 export function createDefaultGlassGlobal(): GlassGlobalOverride {

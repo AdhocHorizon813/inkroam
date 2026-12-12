@@ -62,7 +62,7 @@ function readPositions(): Positions {
   }
 }
 
-function readingLine() {
+export function readingLine() {
   const scroller = resolvePageScroller()
   const origin = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top
   const root = document.documentElement

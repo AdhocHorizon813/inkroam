@@ -10,7 +10,7 @@ const legacy = normalizeGlassPreferences(undefined, 42, true)
 assert.equal(Object.keys(legacy).length, GLASS_GROUPS.length)
 // Per-group authored defaults (the radial wheel ships clarity 75) are allowed to
 // differ; everything without its own default must inherit the legacy fallback.
-const legacyDefaults = { radial: 75 }
+const legacyDefaults = { radial: 75, inkroom: 75 }
 assert(Object.values(legacy).every((p, i) => {
   const id = GLASS_GROUPS[i].id
   return p.clarity === (legacyDefaults[id] ?? 42) && p.antialias && p.enabled
@@ -108,7 +108,10 @@ const capture = JSON.parse(readFileSync(new URL('../docs/liquid-glass-tuned-2026
 for (const setup of [...Object.values(capture.components), capture.global.settings]) setup.ior = 1.5
 // The capture predates the radial wheel, so compare only the groups it recorded
 // (plus the tools-track alias) and pin the wheel's authored values separately.
-const { radial: radialDefaults, ...capturedDefaults } = createDefaultGlassPreferences()
+const { radial: radialDefaults, inkroom, ...capturedDefaults } = createDefaultGlassPreferences()
+assert.equal(glassMaterialKey(host('inkroom')), 'dropdownMaterial')
+assert.deepEqual(inkroom, { ...capturedDefaults.tools, clarity: 75 })
+assert.notEqual(inkroom, capturedDefaults.tools)
 assert.deepEqual(capturedDefaults, { ...capture.components, 'tools-track': capture.components.tools })
 assert.equal(radialDefaults.clarity, 75, 'The radial wheel keeps its authored clarity')
 assert.equal(radialDefaults.enabled, true, 'The radial wheel starts enabled')

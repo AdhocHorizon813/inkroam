@@ -1,0 +1,364 @@
+<script setup lang="ts">
+import { pageScrollTop, readingLine, scrollPageTo } from '~/utils/page-scroll'
+import GlassRange from '../GlassRange.vue'
+import { locate, originOf, paginate, type Edition, type Place } from './pages'
+import type { createScene, CameraView } from './scene'
+import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
+import { rates, useRoomClock } from './clock'
+import './inkroom.css'
+
+const props = defineProps<{ body: HTMLElement; title: string; date: string }>()
+const emit = defineEmits<{ close: [] }>()
+const word = ref<HTMLElement>()
+const dialog = ref<HTMLDialogElement>()
+const canvas = ref<HTMLCanvasElement>()
+const overlay = ref<HTMLElement>()
+const stage = ref<HTMLElement>()
+const shell = ref<HTMLElement>()
+const view = ref<CameraView>('room')
+const views = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
+const panel = ref<'clock'|'index'|'more'|null>(null)
+const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
+const page = ref(0), single = ref(false), size = ref(21)
+const minSize=14, maxSize=32
+const draftSize=ref(size.value)
+const svgBackground=ref(true)
+const preview = ref<number | null>(null)
+const shown = computed(()=>preview.value ?? page.value)
+const level = ref(matchMedia('(pointer:coarse)').matches ? 0 : 1)
+const sound = ref(false), full = ref(false), closing = ref(false)
+const edition = shallowRef<Edition>()
+const total = computed(() => edition.value?.pages.length || 0)
+const first = computed(() => single.value ? shown.value : shown.value - shown.value%2)
+const last = computed(() => Math.min(first.value+(single.value ? 1 : 2),total.value))
+const back = ref<number[]>([])
+const start = originOf(props.body)
+let scene:ReturnType<typeof createScene> | undefined
+let audio:AudioContext | undefined
+const session = new AbortController()
+const clock = useRoomClock(n=>scene?.time(n))
+const { minutes, time, daylight, running, speed, setTime } = clock
+let moved = false
+let layingOut = false
+const detail = ref<HTMLDialogElement>()
+const magnified = ref<HTMLElement>()
+let focusPlace = start
+let timer = 0
+let closeTimer = 0
+let initial = true
+
+function store() {
+  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), level:level.value, view:view.value, size:size.value, sound:sound.value, svgBackground:svgBackground.value })) } catch {}
+}
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem('inkroom-v1') || '{}')
+    clock.restore(s)
+    sound.value=s.sound===true
+    if ([0,1,2].includes(s.level)) level.value=s.level
+    svgBackground.value=s.svgBackground!==false
+    if (Number.isInteger(s.size) && s.size>=minSize && s.size<=maxSize) draftSize.value=size.value=s.size
+    if (views.some(v=>v.id===s.view)) view.value=s.view
+  } catch {}
+}
+function rustle() {
+  if(!sound.value || typeof AudioContext==='undefined') return
+  if(!audio) audio=new AudioContext()
+  if(audio.state==='suspended') void audio.resume().catch(()=>{})
+  const n=audio.createBuffer(1,Math.round(audio.sampleRate*.37),audio.sampleRate)
+  const samples=n.getChannelData(0)
+  for(let i=0;i<samples.length;i++) samples[i]=(Math.random()-.5)*Math.sin(i/samples.length*Math.PI)**2
+  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain()
+  src.buffer=n;filter.type='bandpass'
+  filter.frequency.setValueAtTime(900,audio.currentTime)
+  filter.frequency.exponentialRampToValueAtTime(4300,audio.currentTime+.28)
+  gain.gain.value=.095
+  src.connect(filter).connect(gain).connect(audio.destination)
+  src.start()
+}
+function toggleSound() {
+  sound.value=!sound.value
+  store()
+  rustle()
+}
+function fail() {
+  if(session.signal.aborted) return
+  failed.value=true;busy.value=false;ready.value=false;panel.value=null
+  session.abort()
+  scene?.destroy();scene=undefined
+  stage.value?.replaceChildren()
+  magnified.value?.replaceChildren()
+  detail.value?.close()
+  edition.value=undefined
+}
+async function layout() {
+  if(!stage.value || !scene) return
+  const place=focusPlace
+  layingOut=true
+  const holder=document.createElement('div')
+  stage.value.append(holder)
+  const signal=session.signal
+  busy.value=true
+  try {
+    const next=await paginate(props.body,props.title,props.date,size.value,holder,signal,svgBackground.value)
+    const n=next.find(place)
+    const trail=back.value.map(k=>next.find(edition.value!.pages[k]!.place))
+    await scene.setEdition(next,n,level.value)
+    signal.throwIfAborted()
+    for(const old of Array.from(stage.value.children)) if(old!==holder) old.remove()
+    back.value=trail
+    edition.value=next
+    initial=false;ready.value=true
+    store()
+  } catch {if(!signal.aborted) fail()}
+  finally { layingOut=false }
+}
+function changeSize(value:number) {
+  if(busy.value || value===size.value || value<minSize || value>maxSize) return
+  draftSize.value=size.value=value
+  void layout()
+}
+async function toggleBackground() {
+  if(!scene || busy.value || !edition.value) return
+  busy.value=true
+  try {
+    const enabled=!svgBackground.value
+    const changed=await edition.value.background(enabled)
+    if(changed) await scene.setEdition(edition.value,page.value,level.value)
+    svgBackground.value=enabled
+    store()
+  } catch { if(!session.signal.aborted) fail() }
+  finally { busy.value=false }
+}
+async function quality(n:number) {
+  if(!scene || busy.value || !edition.value) return
+  level.value=n
+  try { await scene.setEdition(edition.value,page.value,n);store() } catch {fail()}
+}
+function changeView(v:CameraView) {
+  if(busy.value) return
+  view.value=v;scene?.camera(v);panel.value=null
+  store()
+}
+function openPanel(id:typeof panel.value) {
+  if(panel.value==='clock') store()
+  panel.value=panel.value===id?null:id
+}
+function inputTime(e:Event) {
+  const input=e.target as HTMLInputElement
+  setTime(input.valueAsNumber/60000)
+}
+watch(panel,()=>clock.edit(false))
+function turn(dir:number) {
+  if(!ready.value || busy.value) return
+  openPanel(null)
+  void scene?.flip(dir)
+}
+function jump(index:number, record=true) {
+  if(busy.value || !Number.isInteger(index) || index<0 || index>=total.value) return
+  openPanel(null)
+  if(page.value!==index && record) back.value.push(page.value)
+  void scene?.jump(index)
+}
+function returnTo(place:Place) {
+  if(!props.body.isConnected) return
+  const target=locate(props.body,place)
+  const offset=readingLine()
+  scrollPageTo(pageScrollTop()+target.getBoundingClientRect().top-offset,'instant')
+}
+function close(place?:Place) {
+  if(closing.value) return
+  const destination=place || (moved ? focusPlace : undefined)
+  closing.value=true
+  session.abort()
+  store()
+  const finish=()=>{
+    dialog.value?.close()
+    if(destination) returnTo(destination)
+    emit('close')
+  }
+  if(document.fullscreenElement===shell.value) void document.exitFullscreen().catch(()=>{})
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches || !ready.value) finish()
+  else closeTimer=window.setTimeout(finish,330)
+}
+function cancel() {
+  if(panel.value) {
+    if(panel.value==='clock') store()
+    panel.value=null
+    dialog.value?.focus({preventScroll:true})
+  } else if(hidden.value) hidden.value=false
+  else close()
+}
+function interact(event:MouseEvent) {
+  const target=event.target as HTMLElement
+  const el=target.closest<HTMLElement>('[data-jump],[data-original]')
+  const large=target.closest<HTMLElement>('[data-detail],img,.katex-display')
+  if(!el && large && detail.value && magnified.value) {
+    const copy=large.cloneNode(true) as HTMLElement
+    copy.style.removeProperty('zoom')
+    copy.style.removeProperty('width')
+    copy.querySelectorAll<HTMLElement>('[data-detail]').forEach(n=>n.style.removeProperty('zoom'))
+    magnified.value.replaceChildren(copy)
+    detail.value.showModal()
+    return
+  }
+  if(!el) return
+  event.preventDefault()
+  const n=edition.value?.anchors.get(el.dataset.jump || '')
+  if(n!==undefined) jump(n)
+  else close({block:Number(el.dataset.original ?? el.closest<HTMLElement>('[data-source]')?.dataset.source ?? 0),offset:0})
+}
+function keyboard(e:KeyboardEvent) {
+  if(detail.value?.open || closing.value || !dialog.value?.open) return
+  if(e.key==='Enter' && (e.target as Element)?.matches('[data-book-link],[data-detail]')) {
+    e.preventDefault()
+    const target=e.target as HTMLElement
+    target.click()
+    return
+  }
+  if(e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
+  if(e.key==='Tab') hidden.value=false
+  if(panel.value) return
+  if(['ArrowLeft','PageUp','ArrowRight','PageDown'].includes(e.key)){
+    e.preventDefault();turn(['ArrowLeft','PageUp'].includes(e.key)?-1:1)
+  }
+}
+function fullscreen() {
+  if(document.fullscreenElement===shell.value) void document.exitFullscreen().catch(()=>{})
+  else void shell.value?.requestFullscreen().catch(()=>{})
+}
+function wake() {
+  shell.value?.classList.remove('is-quiet')
+  clearTimeout(timer)
+  timer=window.setTimeout(()=>shell.value?.classList.add('is-quiet'),4200)
+}
+onMounted(async()=>{
+  load()
+  dialog.value!.showModal()
+  const signal=session.signal
+  document.addEventListener('keydown',keyboard,{capture:true,signal})
+  document.addEventListener('fullscreenchange',()=>{full.value=document.fullscreenElement===shell.value},{signal})
+  window.addEventListener('pagehide',store,{signal})
+  document.addEventListener('visibilitychange',()=>{if(document.hidden) store()},{signal})
+  try {
+    // Wait for the actual CSS animations, including reduced-motion overrides.
+    // Don't compile Three or measure the chapter during the wordmark.
+    await nextTick()
+    const animations=word.value?.getAnimations({subtree:true}) || []
+    await Promise.allSettled(animations.map(a=>a.finished))
+    if(signal.aborted) return
+    const { createScene }=await import('./scene')
+    if(signal.aborted) return
+    scene=createScene(canvas.value!,overlay.value!,{
+      clock:clock.frame,
+      busy:b=>{busy.value=b},
+      preview:n=>{preview.value=n},
+      changed:(n,one)=>{
+        if(!initial && n!==page.value && !layingOut) {
+          moved=true
+          focusPlace=edition.value?.pages[n]?.place || start
+        }
+        page.value=n; single.value=one
+      },
+      turn:rustle,failed:fail,
+      blocked:()=>hidden.value || !!panel.value || closing.value,
+    })
+    scene.time(clock.snapshot().minutes)
+    scene.camera(view.value,true)
+    await layout()
+    clock.start(signal)
+    wake()
+  } catch {fail()}
+})
+onBeforeUnmount(()=>{
+  session.abort()
+  store()
+  clearTimeout(timer);clearTimeout(closeTimer)
+  dialog.value?.close()
+  scene?.destroy()
+  stage.value?.replaceChildren()
+  void audio?.close()
+})
+</script>
+
+<template>
+  <dialog ref="dialog" class="inkroom" aria-label="InkRoom 纸上书房" @cancel.prevent="cancel" @keydown.stop @wheel.stop>
+    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
+      <canvas ref="canvas" aria-hidden="true" @click="hidden=false;openPanel(null)" />
+      <div ref="overlay" class="ir-overlay" @click="interact" />
+      <div ref="stage" class="ir-stage" inert aria-hidden="true" />
+      <dialog ref="detail" class="ir-detail" aria-label="放大查看" @close="magnified?.replaceChildren()" @click.self="detail?.close()">
+        <button type="button" @click="detail?.close()">返回书页</button>
+        <div class="ir-zoom"><div ref="magnified" class="ir-block" /></div>
+      </dialog>
+      <div v-if="!ready || closing" class="ir-intro" role="status">
+        <div ref="word" class="ir-word" aria-label="InkRoom">
+          <span>InkRo</span><span class="ir-glyph" aria-hidden="true"><span>a</span><span>o</span></span><span>m</span>
+        </div>
+        <p>{{ failed ? '书房未能打开，原文仍在。' : '漫游纸上，终有所栖。' }}</p>
+      </div>
+      <div class="ir-toolbar ir-top">
+        <button type="button" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-leave" @click="close()"><span aria-hidden="true">←</span> 返回原文</button>
+        <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-tools">
+          <button class="ir-time" :aria-expanded="panel==='clock'" @click="openPanel('clock')">
+            <span class="ir-sky" :class="{ 'is-night':!daylight }" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.1"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.6 4.6l1.8 1.8m11.2 11.2 1.8 1.8m-14.8 0 1.8-1.8M17.6 6.4l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <svg viewBox="0 0 24 24"><path d="M20.96 14.55a9.7 9.7 0 0 1-11.5-11.5 9.5 9.5 0 1 0 11.5 11.5Z"/><path d="m17 2 1.15 3.85L22 7l-3.85 1.15L17 12l-1.15-3.85L12 7l3.85-1.15Z"/></svg>
+            </span>
+            <span>{{ time }}</span>
+          </button>
+          <button aria-label="阅读设置" :aria-expanded="panel==='more'" @click="openPanel('more')">•••</button>
+        </div>
+      </div>
+      <Transition name="ir-pop">
+        <section v-if="panel==='clock'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
+          <label>窗外时刻<input type="time" :value="time" @focus="clock.edit(true)" @blur="clock.edit(false)" @input="inputTime" @change="store" /></label>
+          <GlassRange><input aria-label="时间" @pointerdown="clock.edit(true)" @lostpointercapture="clock.edit(false)" @pointerup="clock.edit(false)" @pointercancel="clock.edit(false)" :style="{ '--ir-fill': minutes/1439*100+'%' }" type="range" min="0" max="1439" step="1" :value="minutes" :aria-valuetext="time" @input="setTime(Number(($event.target as HTMLInputElement).value))" @change="store"></GlassRange>
+          <div class="ir-options ir-presets"><button v-for="(t,i) in [320,750,990,1150,1420]" :key="t" @click="setTime(t);store()">{{ ['晨曦','正午','午后','暮色','深夜'][i] }}</button></div>
+          <div class="ir-options ir-play">
+            <span>时间流动</span>
+            <button :aria-pressed="running" @click="clock.toggle();store()">{{ running?'暂停':'开始' }}</button>
+          </div>
+          <div class="ir-options ir-rates" role="group" aria-label="时间流动速率">
+            <button v-for="rate in rates" :key="rate" :aria-pressed="speed===rate" @click="clock.setSpeed(rate);store()">{{ rate }}×</button>
+          </div>
+        </section>
+        <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
+          <div class="ir-options ir-size">
+            <label for="ir-size">字体大小</label>
+            <button aria-label="减小字号" :disabled="size<=minSize || busy" @click="changeSize(size-1)">A−</button>
+            <output for="ir-size">{{ draftSize }} px</output>
+            <button aria-label="增大字号" :disabled="size>=maxSize || busy" @click="changeSize(size+1)">A＋</button>
+          </div>
+          <GlassRange>
+            <input id="ir-size" v-model.number="draftSize" type="range" :min="minSize" :max="maxSize" step="1"
+              :disabled="busy" :style="{ '--ir-fill': (draftSize-minSize)/(maxSize-minSize)*100+'%' }"
+              @change="changeSize(draftSize)" @pointercancel="draftSize=size" />
+          </GlassRange>
+          <div class="ir-options ir-setting">
+            <span>显示 SVG 背景</span>
+            <button role="switch" aria-label="显示 SVG 背景" :aria-checked="svgBackground" :disabled="busy" @click="toggleBackground"><span /></button>
+          </div>
+          <div class="ir-options">画质<button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button></div>
+          <div class="ir-options">
+            <button @click="toggleSound">纸声 {{ sound?'开':'关' }}</button>
+            <button v-if="shell?.requestFullscreen" @click="fullscreen">{{ full?'退出全屏':'全屏' }}</button>
+            <button @click="panel=null;hidden=true">隐藏工具</button>
+          </div>
+        </section>
+        <section v-else-if="panel==='index'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-index">
+          <label>跳到页码<input type="number" min="1" :max="total" :value="page+1" @change="jump(Number(($event.target as HTMLInputElement).value)-1)" /></label>
+          <button v-for="(chapter,i) in edition?.chapters" :key="i" @click="jump(chapter.page)"><span>{{ chapter.text }}</span><small>{{ chapter.page+1 }}</small></button>
+        </section>
+      </Transition>
+      <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
+        <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back.pop()!,false)">↩</button>
+        <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
+        <button class="ir-count" aria-label="目录与跳页" aria-live="polite" :disabled="busy" @click="openPanel('index')">{{ first+1 }}{{ last>first+1?'–'+last:'' }} / {{ total }}</button>
+        <button aria-label="下一页" :disabled="last>=total || busy" @click="turn(1)">›</button>
+        <i />
+        <button v-for="entry in views" :key="entry.id" :disabled="busy" :aria-pressed="view===entry.id" @click="changeView(entry.id)">{{ entry.text }}</button>
+      </div>
+    </div>
+  </dialog>
+</template>

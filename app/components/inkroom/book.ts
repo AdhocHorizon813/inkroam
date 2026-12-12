@@ -1,0 +1,169 @@
+import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { HEIGHT, WIDTH, type Edition } from './pages'
+import { paint, random } from './landscape'
+
+export const W = 1.29, H = W * HEIGHT / WIDTH, Z = .48
+export const cols = 46, rows = 10
+export const flatLimit = .12
+const base = .146
+
+// Share the same cross section between the resting leaves and both sides of
+// the travelling sheet. Arc-length integration keeps the paper inextensible.
+function leaf(back: boolean) {
+  const geometry = new T.PlaneGeometry(W, H, cols, rows)
+  const uv = geometry.getAttribute('uv')
+  if (back) for (let i=0;i<uv.count;i++) uv.setX(i,1-uv.getX(i))
+  const material = new T.MeshStandardMaterial({
+    color:0xfff4dc, roughness:1, side:back?T.BackSide:T.FrontSide,
+    emissive:0xffebc6, emissiveIntensity:.36,
+  })
+  const mesh = new T.Mesh(geometry,material)
+  mesh.frustumCulled=false
+  mesh.castShadow=true
+  mesh.receiveShadow=true
+  function bend(progress:number, pile:number, reading:number, corner:number) {
+    const p=geometry.getAttribute('position')
+    // Keep the printed area planar at pickup and landing. The fold still
+    // pivots around the spine, so the live type can follow its exact plane.
+    const lift=Math.sin(progress*Math.PI) * (1-reading + reading*T.MathUtils.smoothstep(Math.min(progress,1-progress),flatLimit,.34))
+    for(let j=0;j<=rows;j++) {
+      const v=j/rows
+      let x=0,y=base-.042
+      for(let i=0;i<=cols;i++) {
+        const u=i/cols
+        if(i) {
+          const angle=progress*Math.PI + lift*(.66-1.38*u+.42*corner*(v-.5)*u)
+          x+=Math.cos(angle)*W/cols
+          y+=Math.sin(angle)*W/cols
+        }
+        const binding=1-Math.pow(Math.max(0,1-u/.077),3)
+        const arch=.036*Math.sin(u*Math.PI)*(1-reading)
+        p.setXYZ(j*(cols+1)+i,x,y+binding*(.042+pile+arch),H*(v-.5))
+      }
+    }
+    p.needsUpdate=true
+    geometry.computeVertexNormals()
+  }
+  function show(texture?:T.Texture) {
+    if(material.map===(texture || null)) return
+    material.map=material.emissiveMap=texture || null
+    material.needsUpdate=true
+  }
+  return { mesh, bend, show, material }
+}
+
+export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Edition, ratio:number) {
+  const book=new T.Group()
+  book.position.z=Z
+  scene.add(book)
+  const r=random(624)
+  const paper=paint(256,128,c=>{
+    for(let y=0;y<128;y++){
+      c.fillStyle='hsl(38 42% '+(66+r()*22)+'%)'
+      c.fillRect(0,y,256,1)
+    }
+  })
+  const cloth = new T.MeshStandardMaterial({color:0x235056,roughness:1})
+  const edges = new T.MeshStandardMaterial({map:paper,roughness:.94})
+  const ribbon = new T.MeshStandardMaterial({color:0x992d24})
+  function block(x:number,y:number,z:number,w:number,h:number,d:number,mat:T.Material) {
+    const m=new T.Mesh(new RoundedBoxGeometry(w,h,d,2,.012),mat)
+    m.position.set(x,y,z)
+    m.castShadow=m.receiveShadow=true
+    book.add(m)
+    return m
+  }
+  block(0,.038,0,2*W+.11,.075,H+.092,cloth)
+  block(0,.072,0,.11,.052,H+.092,cloth)
+  block(-.23,.078,H*.5+.067,.067,.009,.35,ribbon).rotation.y=-.12
+  const piles=[-1,1].map(s=>block(s*(W/2+.034),.1,0,W-.075,1,H-.005,edges))
+  const left=leaf(true), right=leaf(false), front=leaf(false), back=leaf(true)
+  const leaves=[left,right,front,back]
+  book.add(...leaves.map(l=>l.mesh))
+  const cache=new Map<number,T.Texture>()
+  const pending=new Map<number,Promise<void>>()
+  const total=edition.pages.length
+  let disposed=false, spread=0, turn=0, reading=0, flat=false, corner=1
+  function texture(index:number) {
+    if(disposed || index<0 || index>=total || cache.has(index)) return
+    const task=pending.get(index)
+    if(task) return task
+    const job=edition.paint(index,ratio).then(canvas=>{
+      if(!canvas || disposed) return
+      const map=new T.CanvasTexture(canvas)
+      map.colorSpace=T.SRGBColorSpace
+      map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+      cache.set(index,map)
+    }).finally(()=>pending.delete(index))
+    pending.set(index,job)
+    return job
+  }
+  async function prepare(index:number) {
+    await Promise.all([texture(index),texture(index+1)])
+  }
+  function trim() {
+    for(const [i,map] of cache) if(i<spread-2 || i>spread+3) {
+      map.dispose()
+      cache.delete(i)
+    }
+  }
+  function movingPrint(on:boolean) {
+    front.show(on ? cache.get(turn>0?spread+1:spread-1) : undefined)
+    back.show(on ? cache.get(turn>0?spread+2:spread) : undefined)
+  }
+  function maps() {
+    left.show(flat ? undefined : cache.get(turn<0?spread-2:spread))
+    right.show(flat ? undefined : cache.get(turn>0?spread+3:spread+1))
+    front.mesh.visible=back.mesh.visible=!!turn
+    movingPrint(!!turn)
+  }
+  function shape(t=0) {
+    const f=(spread+turn*2*t)/Math.max(1,total-1)
+    const delta=.04*(T.MathUtils.clamp(f,0,1)-.5)
+    const a=delta,b=-delta
+    for(const [i,m] of piles.entries()){
+      const h=base+(i===0?a:b)-.078
+      m.scale.y=h; m.position.y=.075+h/2
+    }
+    left.bend(1,a,reading,0);right.bend(0,b,reading,0)
+    if(turn) {
+      const p=turn>0?t:1-t
+      for(const side of [front,back]) side.bend(p,b*(1-p)+a*p+.001,reading,corner)
+    }
+  }
+  return {
+    book, prepare, shape, trim, movingPrint,
+    sheet: front.mesh.geometry.getAttribute('position'),
+    set(index:number) {
+      spread=index
+      turn=0
+      flat=false
+      maps();shape()
+      trim()
+    },
+    open(dir:number,edge:number) {
+      turn=dir;corner=edge;flat=false
+      maps();shape(0)
+    },
+    view(value:number,hidePrint:boolean) {
+      if(reading!==value) { reading=value; shape() }
+      if(flat!==hidePrint) { flat=hidePrint; maps() }
+    },
+    top(side:number) { return piles[side]!.position.y + piles[side]!.scale.y/2 + .003 },
+    hit(ray:T.Raycaster) {
+      return ray.intersectObjects([left.mesh,right.mesh])[0]
+    },
+    destroy(){
+      disposed=true
+      for (const tex of cache.values()) tex.dispose()
+      cache.clear()
+      paper.dispose()
+      book.removeFromParent()
+      book.traverse(obj=>{
+        if(obj instanceof T.Mesh) obj.geometry.dispose()
+      })
+      for(const mat of [cloth,edges,ribbon,...leaves.map(l=>l.material)]) mat.dispose()
+    },
+  }
+}

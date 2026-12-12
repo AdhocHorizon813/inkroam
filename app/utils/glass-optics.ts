@@ -5,6 +5,10 @@ import type { GlassOptions } from '../vendor/liquidglass/liquid-glass.js'
 // Keep these distinct from the Playground's image-lens demonstration preset.
 export function glassOptics(module?: string): GlassOptions {
   const common = { ior: 1.5, lightAngle: -120, chroma: 0 }
+  if (module === 'inkroom') return {
+    ...common, refraction: 12, bezel: .44, curvature: 3,
+    blur: 2, specular: .5, specularWidth: 1.4,
+  }
   if (module === 'radial') return {
     ...common, refraction: 16, bezel: .45, curvature: 3,
     blur: 2, specular: .5, specularWidth: 1.5,

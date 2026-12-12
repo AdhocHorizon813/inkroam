@@ -15,7 +15,7 @@ const { RADIAL_ACTIONS, defaultRadialSlots, normalizeRadialSlots } =
 /* 动作表 --------------------------------------------------------------- */
 const ids = RADIAL_ACTIONS.map(action => action.id)
 assert.equal(new Set(ids).size, ids.length, 'Action ids are unique')
-assert.equal(RADIAL_ACTIONS.length, 10, 'Wheel palette keeps its ten entries')
+assert.deepEqual([...ids].sort(), ['appearance', 'copy', 'export', 'find', 'focus', 'inkroom', 'music', 'none', 'search', 'sidebar', 'top'])
 for (const action of RADIAL_ACTIONS) {
   assert.equal(typeof action.label, 'string')
   assert(action.label.length > 0, `${action.id} has a label`)
@@ -112,6 +112,6 @@ assert.match(menu, /\.find\(el => !el\.disabled && !el\.closest\('\[inert\]'\)/,
   'Disabled or inert targets are never chosen')
 assert.match(menu, /vGlassPresence/, 'Glass presence is reused instead of a bespoke animation')
 
-console.log('PASS: ten actions, six default slots, per-index slot normalization, recorder code whitelist, '
+console.log('PASS: radial action palette, six default slots, per-index slot normalization, recorder code whitelist, '
   + 'default chord, shortest-arc rotation and the menu source guards '
   + '(dialog, editing, modifier chords, Escape, focus restore, viewport fit). No browser or visual claim.')

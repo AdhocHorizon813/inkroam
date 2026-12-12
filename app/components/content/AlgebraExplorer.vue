@@ -125,7 +125,7 @@ function preset(values: number[]) { [a.value, b.value, c.value, d.value] = value
         </template>
         <p class="algebra-result">{{ summary }}</p>
         <p class="algebra-legend">{{ mode === 'matrix' ? '橙框：单位正方形；蓝面：变换后的像。蓝线与橙线分别标记两列。' : mode === 'quadratic' ? '蓝线：q = 1；橙线：q = −1；虚线：特征向量方向。' : '蓝线：pₜ；橙线：p′ₜ；圆点：实根。' }}</p>
-        <p class="algebra-legend">滑块可用方向键调整。关闭 JavaScript 时仍可阅读初始图与正文推导。</p>
+        <p class="algebra-legend" data-export-omit>滑块可用方向键调整。关闭 JavaScript 时仍可阅读初始图与正文推导。</p>
       </div>
     </div>
   </figure>

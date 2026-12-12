@@ -6,6 +6,7 @@ export const GLASS_GROUPS = [
   { id: 'music', label: '音乐面板', material: 'musicMaterial', owner: '音乐材质' },
   { id: 'tools', label: '正文工具', material: 'dropdownMaterial', owner: '下拉材质' },
   { id: 'tools-track', label: '正文工具轨道', material: 'dropdownMaterial', owner: '下拉材质' },
+  { id: 'inkroom', label: '纸上书房', material: 'dropdownMaterial', owner: '下拉材质' },
   { id: 'dropdown', label: '下拉菜单与日历', material: 'dropdownMaterial', owner: '下拉材质' },
   { id: 'radial', label: '快捷轮盘', material: 'dropdownMaterial', owner: '下拉材质' },
   { id: 'confirm', label: '确认弹窗', material: 'navMaterial', owner: '导航材质' },
@@ -59,7 +60,7 @@ export function normalizeGlassPreferences(raw?: unknown, clarity = 86, antialias
   const fallback = bounded(clarity, 0, 100, 86)
   return Object.fromEntries(GLASS_GROUPS.map(({ id }) => {
     const item = source[id] ?? (id === 'tools-track' ? source.tools : undefined)
-    return [id, normalizePreference(item, id === 'radial' ? 75 : fallback, antialias)]
+    return [id, normalizePreference(item, id === 'radial' || id === 'inkroom' ? 75 : fallback, antialias)]
   })) as GlassPreferences
 }
 
@@ -76,7 +77,7 @@ export function glassMaterialKey(host: HTMLElement): string {
   if (own) return own
   // Resolve from the original host, never its portaled optical layer.
   if (host.closest?.('.music-panel, .music-pill')) return 'musicMaterial'
-  if (host.closest?.('.dropdown-surface, .article-tools')) return 'dropdownMaterial'
+  if (host.closest?.('.dropdown-surface, .article-tools') || host.closest?.('.ir-panel')) return 'dropdownMaterial'
   if (host.closest?.('.pdf-reader')) return 'material'
   if (group === 'thumb' && host.closest?.('.article-range')) return 'material'
   return 'navMaterial'

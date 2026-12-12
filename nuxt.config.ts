@@ -14,9 +14,10 @@ export default defineNuxtConfig({
     'build:before'() { assertEncryptedNotes(projectRoot) },
     'build:manifest'(manifest) {
       // Nuxt prefetches dynamic entries even when the opt-in branch never ran.
-      // Keep only this experimental engine demand-loaded; leave other hints alone.
+      // Readers who stay on the web page don't need the 3D room or glass engine.
       for (const chunk of Object.values(manifest)) {
-        if (chunk.src?.replaceAll('\\', '/').endsWith('vendor/liquidglass/liquid-glass.js')) {
+        const src = chunk.src?.replaceAll('\\', '/') || ''
+        if (src.endsWith('vendor/liquidglass/liquid-glass.js') || src.includes('components/inkroom/') || src.includes('node_modules/three/')) {
           chunk.prefetch = false
           chunk.preload = false
         }
@@ -92,7 +93,7 @@ export default defineNuxtConfig({
   },
   vite: {
     optimizeDeps: {
-      include: ['zod/v4'],
+      include: ['zod/v4', 'html-to-image', 'katex', 'mermaid', 'three', 'three/examples/jsm/geometries/RoundedBoxGeometry.js'],
     },
     server: {
       // Git ignore does not protect Vite's /@fs endpoint, including phone-preview tunnels.
