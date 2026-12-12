@@ -1,7 +1,12 @@
 <script setup lang="ts">
 const props = defineProps<{ title: string; points: { x: number; y: number; label: string }[] }>()
-const points = computed(() => (props.points ?? []).filter(p => p?.label && [p.x, p.y].every(n => Number.isFinite(n) && n >= 0 && n <= 100)))
+// Slot numbers refer to the author's list, even when a marker is invalid.
+const points = computed(() => Array.isArray(props.points) ? props.points.flatMap((point, i) =>
+  typeof point?.label === 'string' && point.label.trim() && [point.x, point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 100)
+    ? [{ ...point, slot: 'point-' + (i + 1) }] : []
+) : [])
 const active = ref(0)
+watch(points, () => { active.value = 0 })
 const ready = ref(false)
 const uid = useId()
 onMounted(() => { ready.value = true })
@@ -24,7 +29,7 @@ onMounted(() => { ready.value = true })
     </div>
     <ol :id="uid">
       <li v-for="(point, i) in points" :key="i" :value="i + 1" :aria-current="ready && active === i ? 'location' : undefined">
-        {{ point.label }}<slot :name="'point-' + (i + 1)" />
+        {{ point.label }}<slot :name="point.slot" />
       </li>
     </ol>
     <slot />

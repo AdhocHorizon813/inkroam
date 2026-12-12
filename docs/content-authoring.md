@@ -99,7 +99,7 @@ archiveFolder: math/linear-algebra
 | 时间线 | 在 `::note-timeline` 中写 Markdown 有序列表 | 按作者给出的顺序呈现，事件中可以使用公式、链接及图片 |
 | 信息框 | `::note-infobox` 提供标题和 `fields` 数组，每项含 `label, value` | 适合模型假设、人物或作品资料。需要排版的公式放在默认插槽 |
 | 逐步推演 | `::note-stepper{title="推导"}`，每步写在 `#step-1`、`#step-2` 等插槽 | 可前后翻步或直接选步。YAML 设置 `cumulative: true` 可保留前面各步；导出依次列出全部步骤 |
-| 自测 | `::note-quiz` 配置 `title, options, answer`，解析放在 `#explanation` | 答案用选项原文；单个字符串为单选，字符串数组为多选。判断题给两个选项。简单填空省略选项，答案使用字符串，去除首尾空白后精确匹配。提交后显示解析，导出包含答案 |
+| 自测 | `::note-quiz` 配置 `title, options, answer`，解析放在 `#explanation` | 答案用选项原文；单个字符串为单选，字符串数组为多选。判断题给两个选项。简单填空省略选项，答案使用字符串，去除首尾空白后精确匹配。提交后显示解析。导出会保留当前勾选项或填空作答，并展开答案与解析 |
 | 文件下载 | `::file-card{src="/pdfs/..." title="练习" type="PDF"}` | 文件放在 `public` 下，填写站内根路径，可在插槽写说明 |
 | 文献条目 | `::note-citation{author="作者" year="2026" title="题名"}`，可选 `url` | 引用位置由作者决定，可结合正文脚注使用 |
 | 编号公式 | 在 `::numbered-equation{id="eq-heat" number="2.7"}` 内使用普通的独立行 `$$` 数学块。ID 以英文字母开头，可用数字、下划线、短横线，在该文章内唯一 | 右侧编号是固定链接。作者指定编号，增删其他公式不会导致它变化 |
@@ -110,7 +110,7 @@ archiveFolder: math/linear-algebra
 | 代码差异 | 使用语言为 `diff` 的 Markdown 围栏 | 每行以 `+`、`-` 或空格开头，复用代码块高亮与复制 |
 | 对比两份代码 | 在 `::code-diff` 的 `#before` 和 `#after` 插槽中各放一个带语言的完整代码围栏 | 构建时自动计算统一差异。宽栏并排、窄栏优先显示差异；选择「完整版本」可单独复制修改后的代码。导出保留两份源码 |
 
-**函数绘图。** 必填 `title` 和 `expression`。自变量是 `x`，参数通过 `parameters` 数组声明，每项含 `name, min, max, step, value`，可选中文 `label`。坐标范围由 `xMin, xMax, yMin, yMax` 给定。表达式支持数字、圆括号、显式乘除加减、幂 `^`、常数 `pi, e` 和单参数函数 `sin, cos, tan, exp, log, sqrt, abs`。例如 `exp(-a*x)*sin(x)` 可用于观察衰减振荡。参数在每个图中独立。组件固定采样 481 点，定义域外或越过纵向窗口的采样点会断线；采样图不能用来判定函数连续性，尖峰和高频振荡可能漏采。
+**函数绘图。** 必填 `title` 和 `expression`。自变量是 `x`，参数通过 `parameters` 数组声明，每项含 `name, min, max, step, value`，可选中文 `label`。坐标范围由 `xMin, xMax, yMin, yMax` 给定。表达式支持数字、圆括号、显式乘除加减、幂 `^`、常数 `pi, e` 和单参数函数 `sin, cos, tan, exp, log, sqrt, abs`。例如 `exp(-a*x)*sin(x)` 可用于观察衰减振荡。参数在每个图中独立。组件先等距采样 481 点，在陡变处追加中点采样，再按坐标窗口裁剪线段。遇到非有限值或无法分辨的跳变时断线。尖峰和高频振荡仍可能漏采，不能据图判定连续性。
 
 可选的 `metrics` 接受最多八个命名读数，每项含 `label` 和 `expression`。读数使用当前参数，不能引用横坐标 `x`。试验页的正弦波与热传导示例展示了同一组件如何驱动不同课程的曲线和读数。
 
@@ -118,7 +118,7 @@ archiveFolder: math/linear-algebra
 
 **多曲线绘图。** 主曲线仍写在 `expression`，用 `label` 命名。用 `curves` 数组再添加最多三项，每项含 `label, expression`，同图曲线共用参数和横坐标。设 `grid: true` 显示网格，`xLabel, yLabel` 标注坐标轴。图下可保存当前图的 SVG 或三倍尺寸 PNG。
 
-**数据图表。** 折线、散点、分组柱状图分别使用 `mode: line | scatter | bar`。提供标题、`columns` 和 `rows`，首列是数值横坐标，后续一至四列为系列。缺测写 `null`，零值写 `0`。数值时间戳可设 `sortX: true` 按时间连线，原始表保留录入顺序。直方图使用 `mode: histogram` 和一维数值数组 `samples`，`bins` 指定等宽分箱数（1 至 100），显示频数，最大样本归最后一箱。可选 `source, xLabel, yLabel, xMin, xMax, yMin, yMax`。点击图例切换系列，横轴可围绕中心缩放，保存按钮导出当前图像。
+**数据图表。** 折线、散点、分组柱状图分别使用 `mode: line | scatter | bar`。提供标题、`columns` 和 `rows`，首列是数值横坐标，后续一至四列为系列。缺测写 `null`，零值写 `0`。数值时间戳可设 `sortX: true` 按时间连线，原始表保留录入顺序。直方图使用 `mode: histogram` 和一维数值数组 `samples`，`bins` 指定等宽分箱数（1 至 100），显示频数，最大样本归最后一箱。可选 `source, xLabel, yLabel, xMin, xMax, yMin, yMax`。多系列图可点击图例切换显示，至少保留一组。横轴可围绕中心缩放。移动指针或触摸图面可读取当前系列的值，键盘聚焦图面后用方向键逐点查看，Home 和 End 跳到首尾，Esc 收起读数。保存 SVG 或 PNG 会保留当前视窗、可见系列和图例。
 
 ### 复习、引用与媒体
 

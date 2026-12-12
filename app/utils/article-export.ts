@@ -16,9 +16,13 @@ blockquote{border-left:2px solid #aaa;padding-left:16px;margin-left:0;color:#555
 .lab-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(12rem,(100% + 1em) / var(--lab-columns,2) - 1em)),1fr))}
 .lab-layout>*{min-width:0;margin:0}
 .lab-control label,.lab-value{display:flex;align-items:baseline;gap:.65em}
-.interactive-lab .prose-quiz-option{display:block}
-.interactive-lab .prose-quiz-option[data-selected]{font-weight:bold}
-.interactive-lab .prose-plot>svg{display:block;width:100%;height:auto}
+.prose-quiz-option{display:block}
+.prose-quiz-option[data-selected]{font-weight:bold}
+.prose-plot>svg,.chart-viewport>svg{display:block;width:100%;height:auto}
+.prose-plot-metrics>span{display:inline-block;margin-right:1em}
+.prose-plot-param,.prose-plot-metrics{font-variant-numeric:tabular-nums}
+.prose-chart-legend>span{margin-right:1em}
+.prose-chart-legend i{display:inline-block;width:.8em;height:.2em;margin-right:.35em;vertical-align:middle;print-color-adjust:exact}
 .prose-hotspots__image{position:relative}
 .prose-hotspots__image :is(p,img){margin:0}
 .prose-hotspots__image img{display:block;width:100%}
@@ -37,10 +41,19 @@ export function exportFilename(title: string) {
 export async function cloneArticleBody(body: HTMLElement, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const clone = body.cloneNode(true) as HTMLElement
-  for (const option of clone.querySelectorAll('.interactive-lab .prose-quiz .prose-quiz-option')) {
-    const selected = option.querySelector<HTMLInputElement>('input')?.checked
-    option.toggleAttribute('data-selected', Boolean(selected))
-    option.prepend(selected ? '◉ ' : '○ ')
+  for (const option of clone.querySelectorAll('.prose-quiz .prose-quiz-option')) {
+    const input = option.querySelector('input')
+    if (!input) continue
+    option.toggleAttribute('data-selected', input.checked)
+    const marks = input.type === 'checkbox' ? ['☐', '☑'] : ['○', '◉']
+    option.prepend(marks[Number(input.checked)] + ' ')
+  }
+  for (const input of clone.querySelectorAll<HTMLInputElement>('.prose-quiz-answer')) {
+    const label = input.previousElementSibling
+    if (label?.matches('label.visually-hidden')) label.remove()
+    const response = document.createElement('p')
+    response.textContent = '作答 · ' + (input.value.trim() || '未作答')
+    input.replaceWith(response)
   }
   clone.querySelectorAll('.prose-tab-list, .prose-image-slider, [data-export-omit]').forEach(control => control.remove())
   clone.querySelectorAll('.prose-tab-panel, .prose-tab-panel > strong, [data-export-reveal]').forEach(node => node.removeAttribute('hidden'))

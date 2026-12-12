@@ -15,7 +15,16 @@ const current = computed(() => 'bind' in props.node ? props.values[props.node.bi
 const selected = computed(() => control.value?.options?.find(o => o.value === current.value)?.label)
 const label = computed(() => 'label' in props.node ? interpolate(props.node.label) : '')
 const formula = computed(() => props.node.type === 'plot' && props.node.formula ? interpolate(props.node.formula) : '')
-const explanation = computed(() => props.node.type === 'quiz' ? props.node.explanation : undefined)
+const explanation = computed(() => props.node.type === 'quiz' && props.node.explanation ? interpolate(props.node.explanation) : '')
+const axisLabels = computed(() => {
+  const node = props.node
+  if (node.type !== 'plot' && node.type !== 'chart') return {}
+  return { xLabel: node.xLabel && interpolate(node.xLabel), yLabel: node.yLabel && interpolate(node.yLabel) }
+})
+const curves = computed(() => props.node.type === 'plot'
+  ? props.node.curves?.map(curve => ({ ...curve, label: interpolate(curve.label) }))
+  : undefined)
+const options = computed(() => control.value?.options?.map(o => ({ value: String(o.value), label: o.label })) ?? [])
 const nextValue = computed(() => {
   const node = props.node
   if (node.type !== 'button') return
@@ -43,7 +52,7 @@ const rows = computed(() => {
     return value !== undefined && Number.isFinite(value) ? value : null
   }))
 })
-function select(value: string) {
+function select(value: string | number) {
   if ('bind' in props.node) props.update(props.node.bind, Number(value))
 }
 function interpolate(text: string) {
@@ -57,9 +66,6 @@ function input(event: Event) {
   const field = event.target as HTMLInputElement
   if ('bind' in props.node && field.validity.valid) props.update(props.node.bind, field.valueAsNumber)
 }
-function restoreInput(event: FocusEvent) {
-  if ('bind' in props.node) (event.target as HTMLInputElement).value = String(props.values[props.node.bind])
-}
 function format(value: number | undefined, precision: number) {
   return value !== undefined && Number.isFinite(value) ? value.toFixed(precision) : '未定义'
 }
@@ -68,7 +74,7 @@ function format(value: number | undefined, precision: number) {
 <template>
   <template v-if="!node.when || values[node.when.variable] === node.when.equals">
     <div v-if="'children' in node" class="lab-layout" :class="{ 'lab-grid': node.type === 'grid' }"
-      :style="node.columns ? { '--lab-columns': node.columns } : undefined">
+      :style="node.type === 'grid' ? { '--lab-columns': node.columns ?? 2 } : undefined">
       <LabNodeView v-for="(child, i) in node.children" :key="i" :node="child" :state="state" :values="values"
         :ready="ready" :revision="revision" :update="update" :reset="reset" />
     </div>
@@ -90,19 +96,19 @@ function format(value: number | undefined, precision: number) {
       <span hidden data-export-reveal>{{ label }} · {{ current ? '开启' : '关闭' }}</span>
     </div>
     <div v-else-if="'bind' in node && control" class="lab-control">
-      <label :for="id" v-if="node.type !== 'select'">{{ label }}<span>{{ current }}</span></label>
+      <label :for="id" v-if="node.type !== 'select'">{{ label }}<span :hidden="node.type === 'number'" data-export-reveal>{{ current }}</span></label>
       <GlassRange v-if="node.type === 'slider'" class="article-range" data-export-omit>
         <input :id="id" type="range" :min="control.min" :max="control.max" :step="control.step ?? 1"
           :style="{ '--range-progress': ((current - control.min) / (control.max - control.min)) * 100 + '%' }"
           :value="values[node.bind]" :disabled="!ready" @input="input">
       </GlassRange>
-      <input v-else-if="node.type === 'number'" :id="id" type="number" class="article-text-field" data-export-omit
-        :min="control.min" :max="control.max" :step="control.step ?? 1" :value="values[node.bind]" :disabled="!ready" @input="input" @blur="restoreInput">
+      <ArticleNumberInput v-else-if="node.type === 'number'" :id="id" :key="revision"
+        :min="control.min" :max="control.max" :step="control.step ?? 1" :model-value="current" :disabled="!ready" @update:model-value="select" />
       <template v-else>
         <span :hidden="ready" data-export-reveal>{{ label }} · {{ selected }}</span>
         <SearchFilterSelect v-if="ready" :label="label" class="lab-select" data-export-omit
           :enabled="ready" :model-value="String(values[node.bind])"
-          :options="(control.options ?? []).map(o => ({ value: String(o.value), label: o.label }))"
+          :options="options"
           @update:model-value="select" />
       </template>
     </div>
@@ -116,9 +122,9 @@ function format(value: number | undefined, precision: number) {
     <button v-else-if="node.type === 'button'" type="button" class="text-link" data-export-omit
       :disabled="!ready || nextValue === undefined" @click="runAction">{{ label }}</button>
     <button v-else-if="node.type === 'reset'" type="button" class="text-link" data-export-omit :disabled="!ready" @click="reset">重置参数</button>
-    <MathPlot v-else-if="node.type === 'plot'" :title="label" :expression="node.y" :x-expression="node.x" :curves="node.curves"
+    <MathPlot v-else-if="node.type === 'plot'" :title="label" :expression="node.y" :x-expression="node.x" :curves="curves"
       :x-min="node.xRange[0]" :x-max="node.xRange[1]" :y-min="node.yRange[0]" :y-max="node.yRange[1]"
-      :t-min="node.domain?.[0]" :t-max="node.domain?.[1]" :bindings="values" :x-label="node.xLabel" :y-label="node.yLabel" grid>
+      :t-min="node.domain?.[0]" :t-max="node.domain?.[1]" :bindings="values" v-bind="axisLabels" grid>
       <template v-if="formula" #formula><InlineFormula :tex="formula" /></template>
     </MathPlot>
     <NoteQuiz v-else-if="node.type === 'quiz'" :key="'quiz' + revision" :title="label" :options="node.options" :answer="node.answer"
@@ -130,28 +136,28 @@ function format(value: number | undefined, precision: number) {
       <template v-for="(step, i) in node.steps" :key="i" #[`step-${i+1}`]>{{ interpolate(step) }}</template>
     </NoteStepper>
     <DataChart v-else-if="node.type === 'chart'" :key="'chart' + revision" :title="label" :rows="rows" :columns="node.columns"
-      :mode="node.mode" :x-label="node.xLabel" :y-label="node.yLabel" :source="node.source" />
+      :mode="node.mode" v-bind="axisLabels" :source="node.source" />
   </template>
 </template>
 
 <style scoped>
-.lab-layout { display: grid; gap: 1em; align-items: start; }
+.lab-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--insert-gap); align-items: start; }
 .lab-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(12rem, (100% + 1em) / var(--lab-columns, 2) - 1em)), 1fr)); }
 .lab-layout > * { min-width: 0; }
-.lab-layout > p, .lab-layout > figure { margin-block: 0; }
+.interactive-lab .lab-layout > p { margin-block: 0; }
 .lab-layout > button { justify-self: start; }
-.lab-control > label { display: flex; justify-content: space-between; gap: 1em; align-items: baseline; margin-bottom: .4em; }
-.lab-control progress { width: 100%; accent-color: var(--accent); }
+.lab-control > label { display: flex; justify-content: space-between; gap: 1em; align-items: baseline; margin-bottom: .5em; }
+.lab-control > label span { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lab-control > .article-range { display: flex; align-items: center; min-height: 40px; }
+.lab-control progress { display: block; width: 100%; height: .55em; accent-color: var(--accent); }
 .lab-radio { margin: 0; padding: 0; border: 0; min-width: 0; }
 .lab-radio legend { padding: 0; margin-bottom: .4em; }
 .lab-toggle { display: inline-flex; align-items: center; gap: .7em; position: relative; cursor: pointer; }
-.lab-value { display: grid; gap: .2em; }
-.lab-value > span, .lab-select :deep(.filter-label) { font: inherit; color: inherit; }
-.lab-value > output { font: 600 1.35em/1.4 var(--sans); }
-.lab-layout input[type="number"], .lab-select { width: min(100%, 22rem); }
-.article-text-field[type="number"] { appearance: textfield; }
-.article-text-field::-webkit-inner-spin-button,
-.article-text-field::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.lab-value { display: grid; gap: .2em; border-inline-start: 2px solid var(--accent); padding-inline-start: .9em; }
+.lab-value > span { font-size: var(--insert-caption-size); color: var(--insert-quiet); }
+.lab-select :deep(.filter-label) { font: inherit; color: inherit; }
+.lab-value > output { font: 600 1.55em/1.35 var(--sans); letter-spacing: -.025em; }
+.lab-control input[type="number"], .lab-select { width: min(100%, 22rem); }
 .lab-layout output { font-variant-numeric: tabular-nums; font-weight: 600; }
 @media print { [data-export-reveal][hidden] { display: block; } }
 </style>

@@ -2,12 +2,8 @@
 import { getTagSlug } from '~/utils/tags'
 import type { PrivateNoteMetadata } from '~/utils/private-note-metadata'
 import { courseForPath } from '~/utils/courses'
-import PdfViewer from '~/components/content/PdfViewer.vue'
 import ArticleCode from '~/components/content/ArticleCode.vue'
 import ArticleTable from '~/components/content/ArticleTable.vue'
-import TreeWalk from '~/components/content/TreeWalk.vue'
-import AlgebraExplorer from '~/components/content/AlgebraExplorer.vue'
-import NsgaExplorer from '~/components/content/NsgaExplorer.vue'
 import NoteCallout from '~/components/content/NoteCallout.vue'
 import NoteReveal from '~/components/content/NoteReveal.vue'
 import NoteCompare from '~/components/content/NoteCompare.vue'
@@ -16,8 +12,6 @@ import NoteTabs from '~/components/content/NoteTabs.vue'
 import NoteTheorem from '~/components/content/NoteTheorem.vue'
 import NoteLinkCard from '~/components/content/NoteLinkCard.vue'
 import ImageCompare from '~/components/content/ImageCompare.vue'
-import MathPlot from '~/components/content/MathPlot.vue'
-import DataChart from '~/components/content/DataChart.vue'
 import NoteGallery from '~/components/content/NoteGallery.vue'
 import NoteTimeline from '~/components/content/NoteTimeline.vue'
 import NoteInfobox from '~/components/content/NoteInfobox.vue'
@@ -26,7 +20,6 @@ import NoteQuiz from '~/components/content/NoteQuiz.vue'
 import NoteHotspots from '~/components/content/NoteHotspots.vue'
 import FileCard from '~/components/content/FileCard.vue'
 import NoteCitation from '~/components/content/NoteCitation.vue'
-import AudioPlayer from '~/components/content/AudioPlayer.vue'
 import StatCard from '~/components/content/StatCard.vue'
 import StatGroup from '~/components/content/StatGroup.vue'
 import CodeDiff from '~/components/content/CodeDiff.vue'
@@ -42,15 +35,24 @@ import QuizGroup from '~/components/content/QuizGroup.vue'
 import '~/assets/css/article-technical.css'
 import '~/assets/css/article-inserts.css'
 
+// MDC resolves the components used by the article before rendering its slots.
+// Keep the two spellings of older tags on the same async component instance.
+const PdfViewer = defineAsyncComponent(() => import('./content/PdfViewer.vue'))
+const TreeWalk = defineAsyncComponent(() => import('./content/TreeWalk.vue'))
+const AlgebraExplorer = defineAsyncComponent(() => import('./content/AlgebraExplorer.vue'))
+const NsgaExplorer = defineAsyncComponent(() => import('./content/NsgaExplorer.vue'))
 const proseComponents = {
+  MathPlot: defineAsyncComponent(() => import('./content/MathPlot.vue')),
+  DataChart: defineAsyncComponent(() => import('./content/DataChart.vue')),
+  AudioPlayer: defineAsyncComponent(() => import('./content/AudioPlayer.vue')),
   InteractiveLab: defineAsyncComponent(() => import('./content/InteractiveLab.vue')),
   'pdf-viewer': PdfViewer, PdfViewer,
   'tree-walk': TreeWalk, TreeWalk,
   'algebra-explorer': AlgebraExplorer, AlgebraExplorer,
   'nsga-explorer': NsgaExplorer, NsgaExplorer,
-  NoteCallout, NoteReveal, NoteCompare, PageEmbed, NoteTabs, NoteTheorem, NoteLinkCard, ImageCompare, MathPlot, DataChart,
+  NoteCallout, NoteReveal, NoteCompare, PageEmbed, NoteTabs, NoteTheorem, NoteLinkCard, ImageCompare,
   NoteGallery, NoteTimeline, NoteInfobox, NoteStepper, NoteQuiz, NoteHotspots, FileCard, NoteCitation,
-  AudioPlayer, StatCard, StatGroup, CodeDiff, NumberedEquation, EquationRef, Flashcards,
+  StatCard, StatGroup, CodeDiff, NumberedEquation, EquationRef, Flashcards,
   DefinitionTooltip, FormulaSteps, VideoFigure, MapFigure, CharacterSheet, QuizGroup,
   pre: ArticleCode, table: ArticleTable,
 }

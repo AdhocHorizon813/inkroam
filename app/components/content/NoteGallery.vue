@@ -1,31 +1,49 @@
 <script setup lang="ts">
 import { articleAssetUrl } from '~/utils/article-asset'
-defineProps<{ layout?: 'grid'|'carousel'|'focus'; title?: string; ratio?: string; images?: { src: string; alt: string; caption?: string }[] }>()
+const props = defineProps<{ layout?: 'grid'|'carousel'|'focus'; title?: string; ratio?: string; images?: { src: string; alt: string; caption?: string }[] }>()
 const base = useRuntimeConfig().app.baseURL
 const track = ref<HTMLElement | null>(null)
 const count = ref(0), active = ref(0)
+let stride = 0
+
+// Carousel columns fill the rail. Only layout changes require measurement.
 function sync() {
-  if (!track.value) return
-  const slides = Array.from(track.value.children)
-  count.value = slides.length
-  const left = track.value.getBoundingClientRect().left
-  const index = slides.findIndex(el => el.getBoundingClientRect().right > left+track.value!.clientWidth/2)
-  active.value = Math.max(0,index)
+  const rail = track.value
+  if (!rail || !stride) return
+  active.value = Math.max(0, Math.min(count.value - 1, Math.round(rail.scrollLeft / stride)))
 }
 function move(index: number) {
-  const rail = track.value, item = rail?.children[index]
-  if (rail && item) rail.scrollBy({ left: item.getBoundingClientRect().left - rail.getBoundingClientRect().left,
+  if (!stride || index < 0 || index >= count.value) return
+  track.value?.scrollTo({ left: index * stride,
     behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
-let observer: ResizeObserver | undefined
-onMounted(() => { if (track.value) { observer = new ResizeObserver(sync); observer.observe(track.value); sync() } })
-onBeforeUnmount(() => observer?.disconnect())
+
+watch([track, () => props.layout], ([rail, layout], _, cleanup) => {
+  if (!rail || (layout !== 'carousel' && layout !== 'focus')) return
+  function measure() {
+    if (!rail) return
+    count.value = rail.childElementCount
+    stride = count.value > 1 ? (rail.scrollWidth - rail.clientWidth) / (count.value - 1) : 0
+    if (stride) sync()
+    else active.value = 0
+  }
+  const resize = new ResizeObserver(measure)
+  const slides = new MutationObserver(measure)
+  resize.observe(rail)
+  slides.observe(rail, { childList: true })
+  measure()
+  cleanup(() => {
+    resize.disconnect()
+    slides.disconnect()
+    stride = 0
+  })
+}, { flush: 'post' })
 </script>
 <template>
   <section class="prose-insert" :aria-label="title">
     <strong v-if="title" class="prose-insert__title">{{ title }}</strong>
     <div ref="track" class="prose-gallery" :data-layout="layout" :style="{ '--gallery-ratio': ratio }" @scroll.passive="sync">
-      <figure v-for="(image,i) in images" :key="image.src"><img :src="articleAssetUrl(image.src,base)" :alt="image.alt" :loading="i ? 'lazy' : 'eager'">
+      <figure v-for="(image,i) in images" :key="i"><img :src="articleAssetUrl(image.src,base)" :alt="image.alt" :loading="i ? 'lazy' : 'eager'">
         <figcaption>图 {{ i+1 }}<template v-if="image.caption"> · {{ image.caption }}</template></figcaption>
       </figure><slot />
     </div>

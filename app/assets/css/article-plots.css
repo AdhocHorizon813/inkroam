@@ -1,0 +1,60 @@
+/* The SVG carries the light palette as its fallback for paper exports. */
+:root[data-color-mode='dark'] .prose-plot {
+  --plot-blue: #89c9ef;
+  --plot-rust: #f3ab90;
+  --plot-green: #91d5b0;
+  --plot-violet: #c4aeed;
+}
+.prose-plot { container-type: inline-size; min-width: 0; }
+:root .article-content figure.prose-plot > figcaption:not(.prose-insert__title) {
+  color: var(--ink); font: inherit; text-align: start; margin-block: 0 .75em;
+}
+.prose-plot > figcaption > .prose-insert__title { display: block; margin-block-end: .35em; }
+.article-content .prose-plot > figcaption .katex { color: inherit; }
+.article-content .prose-plot > figcaption > p { margin-block: .35em 0; }
+.prose-plot > svg, .prose-plot > .chart-viewport {
+  margin-block: .9em;
+  background: var(--insert-wash);
+  border-radius: var(--insert-radius);
+}
+.prose-plot > svg, .prose-plot > .chart-viewport > svg {
+  display: block; width: 100%; height: auto; color: var(--ink);
+}
+.prose-plot > svg { padding: clamp(.35rem, 2cqi, .9rem); }
+.prose-plot .plot-ticks { font-variant-numeric: tabular-nums; }
+.prose-plot > small {
+  display: block; color: var(--insert-quiet); font: var(--insert-caption-size)/1.65 var(--sans);
+  font-variant-numeric: tabular-nums; margin-block: .45rem .85rem;
+}
+.prose-chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .25em 1.35em; font-size: var(--insert-caption-size); }
+.prose-chart-legend > span:empty { display: none; }
+.prose-chart-legend i {
+  display: inline-block; width: 1.25em; height: .2em; vertical-align: middle;
+  margin: 0 .5em .14em 0; border-radius: 2px;
+}
+.prose-chart-legend button {
+  appearance: none; background: none; border: 0; padding: .3em 0; color: inherit; cursor: pointer;
+}
+.prose-chart-legend button:disabled { cursor: default; }
+.prose-chart-legend button[aria-pressed='false'] { text-decoration: line-through; opacity: .6; }
+.prose-plot-metrics { display: flex; gap: .5em 2em; flex-wrap: wrap; margin-block: .85rem; }
+.prose-plot-metrics > span { display: flex; align-items: baseline; gap: .7em; color: var(--insert-quiet); }
+.prose-plot-metrics output { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.prose-plot-param {
+  display: grid; align-items: center; gap: .5em 1.1em; margin-block: .6rem;
+  grid-template-columns: minmax(5.5em, 22%) minmax(4rem, 1fr) 6rem;
+  font-size: var(--insert-caption-size); font-variant-numeric: tabular-nums;
+}
+.prose-plot-param input[type='number'] { width: 100%; text-align: end; }
+.prose-chart-actions { gap: .45rem 1.1rem; border-block-start: 1px solid var(--line); padding-block-start: .65rem; }
+.prose-chart-actions .plot-tools { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; }
+.prose-chart-actions .plot-tools:empty { display: none; }
+.prose-chart-actions .plot-tools:not(:empty) + .plot-tools { margin-inline-start: auto; }
+.prose-chart-actions [role='status']:not(:empty) { flex-basis: 100%; }
+@container (max-width: 30rem) {
+  .prose-plot-param { grid-template-columns: minmax(0, 1fr) 6rem; gap: .25em .8em; margin-block: .9rem; }
+  .prose-plot-param .article-range { grid-area: 2 / 1 / 3 / -1; }
+  .prose-plot .plot-ticks { font-size: 16px; }
+  .prose-chart-actions, .prose-chart-actions .plot-tools { column-gap: .9rem; }
+  .prose-chart-actions .plot-tools:not(:empty) + .plot-tools { margin-inline-start: 0; }
+}

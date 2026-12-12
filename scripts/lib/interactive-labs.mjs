@@ -12,6 +12,12 @@ async function checkProtocol() {
   const loader = createJiti(import.meta.url)
   const { compileLab, acceptsValue } = await loader.import('../../app/utils/interactive-lab.ts')
   const { compilePlotExpression } = await loader.import('../../app/utils/plot-expression.ts')
+  const { plotPath } = await loader.import('../../app/utils/plot-path.ts')
+  const steep = plotPath(x => ({ x, y: 100 + 800 * (x - 240.5) }), 200)
+  assert.match(steep, /M240\.\d+ 0\.00L240\.\d+ 200\.00/, 'A line can cross the viewport between samples')
+  const pole = plotPath(x => ({ x, y: 100 + 200 / (x - 240.5) }), 200)
+  assert.equal(pole.match(/M/g)?.length, 2, 'Do not draw across a pole')
+  assert.doesNotMatch(pole, /NaN|Infinity/)
   for (const [path, expected] of Object.entries(labArtifacts())) {
     assert.deepEqual(json(path), JSON.parse(JSON.stringify(expected)), 'Regenerate ' + path + ' with scripts/lab-schema.mjs --write')
   }
@@ -25,6 +31,11 @@ async function checkProtocol() {
   close(circle.evaluate(changed).area, 9 * Math.PI)
   close(circle.evaluate(changed).perimeter, 6 * Math.PI)
   close(circle.evaluate(circle.initial).area, 4 * Math.PI)
+  const values = circle.evaluate(circle.initial)
+  circle.update(values, 'r', 3)
+  circle.update(values, 'area', 0)
+  circle.update(values, 'r', 2.01)
+  assert.deepEqual(values, circle.evaluate(changed), 'Only valid input ticks can affect a lab')
   assert(!acceptsValue(circle.spec.state.r, 2.01))
   assert(!acceptsValue(circle.spec.state.r, Infinity))
   const sine = labs.get('sine.json')
@@ -44,6 +55,15 @@ async function checkProtocol() {
     close(some, one + two + three)
   }
   const base = { protocol: 1, state: {}, layout: { type: 'text', text: 'ok' } }
+  const chain = compileLab({ ...base, state: { a: { initial: 0, min: 0, max: 2 } },
+    derived: { inverse: '1/bounded', bounded: 'min(1,a)' } })
+  const live = chain.evaluate(chain.initial)
+  assert(Number.isNaN(live.inverse))
+  chain.update(live, 'a', 1)
+  assert.equal(live.inverse, 1)
+  const reads = []
+  chain.update(new Proxy(live, { get(target, key) { reads.push(key); return target[key] } }), 'a', 2)
+  assert(!reads.includes('inverse'), 'Unchanged intermediate results stop propagation')
   const plugin = rehypeInteractiveLab()
   const inline = spec => plugin({ tagName: 'interactive-lab', properties: { title: 'inline', ':spec': JSON.stringify(spec) } })
   await inline(base)

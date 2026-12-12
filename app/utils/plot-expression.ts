@@ -1,4 +1,4 @@
-type Variables = ReadonlyMap<string, number>
+type Variables = Pick<ReadonlyMap<string, number>, 'get'>
 type Expression = (variables: Variables) => number
 
 const functions = new Map<string, (n: number) => number>([
@@ -36,7 +36,8 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>, 
       left = { evaluate: inner.evaluate, tex: '\\left(' + inner.tex + '\\right)' }
     } else if (token && /^[\d.]/.test(token) && Number.isFinite(Number(token))) {
       const [base, exponent] = token.split(/[eE]/)
-      left = { evaluate: () => Number(token), tex: exponent ? base + '\\times 10^{' + exponent + '}' : token }
+      const value = Number(token)
+      left = { evaluate: () => value, tex: exponent ? base + '\\times 10^{' + exponent + '}' : token }
     } else if ((token === 'min' || token === 'max') && tokens[position] === '(') {
       position++
       const a = parse(0)
@@ -62,7 +63,8 @@ export function parsePlotExpression(source: string, names: ReadonlySet<string>, 
         return Number.isFinite(value) ? fn(value) : NaN
       }, tex }
     } else if (token && constants.has(token)) {
-      left = { evaluate: () => constants.get(token)!, tex: token === 'pi' ? '\\pi' : token }
+      const value = constants.get(token)!
+      left = { evaluate: () => value, tex: token === 'pi' ? '\\pi' : token }
     } else if (token && names.has(token)) {
       dependencies?.add(token)
       left = { evaluate: vars => vars.get(token)!, tex: token.length === 1 ? token : '\\mathit{' + token.replaceAll('_', '\\_') + '}' }

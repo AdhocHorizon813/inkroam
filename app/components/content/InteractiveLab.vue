@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { acceptsValue, compileLab } from '~/utils/interactive-lab'
+import { compileLab } from '~/utils/interactive-lab'
 import LabNodeView from '~/components/LabNodeView.vue'
 
 const props = defineProps<{ title: string; src?: string; spec?: unknown }>()
@@ -15,28 +15,25 @@ const result = computed(() => {
   try {
     if (props.src && props.spec !== undefined) throw new Error('src 和 spec 只能填写一项。')
     if (props.src && resource.value?.error) throw new Error(resource.value.error)
-    return { lab: compileLab(props.src ? resource.value?.raw : props.spec) }
+    const raw = props.src ? resource.value?.raw : props.spec
+    return { lab: compileLab(typeof raw === 'string' ? JSON.parse(raw) : raw) }
   } catch (error) { return { error: error instanceof Error ? error.message : '配置无效。' } }
 })
-let inputs = new Map<string, number>()
 const values = shallowReactive<Record<string, number>>({})
 const revision = ref(0)
 function reset() {
   const lab = result.value.lab
-  inputs = new Map(lab?.initial)
-  for (const key of Object.keys(values)) delete values[key]
-  if (lab) Object.assign(values, lab.evaluate(inputs))
+  if (lab) Object.assign(values, lab.evaluate(lab.initial))
   revision.value++
 }
-watch(result, reset, { immediate: true })
+watch(result, () => {
+  for (const key of Object.keys(values)) delete values[key]
+  reset()
+}, { immediate: true })
 const ready = ref(false)
 onMounted(() => { ready.value = true })
 function update(key: string, value: number) {
-  const lab = result.value.lab
-  const v = lab?.spec.state[key]
-  if (!lab || !v || !acceptsValue(v, value) || inputs.get(key) === value) return
-  inputs.set(key, value)
-  Object.assign(values, lab.evaluate(inputs))
+  result.value.lab?.update(values, key, value)
 }
 </script>
 
@@ -51,6 +48,5 @@ function update(key: string, value: number) {
 </template>
 
 <style scoped>
-.interactive-lab { border-block: 1px solid var(--line); padding-block: 1em; }
-.interactive-lab > strong { display: block; margin-block-end: .7em; }
+.interactive-lab > strong.prose-insert__title { margin-block-end: var(--insert-gap); }
 </style>

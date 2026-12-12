@@ -48,7 +48,10 @@ export function compileLab(raw: unknown) {
   }
   for (const [key, v] of state) validateState(key, v)
 
-  const ordered = new Map<string, ReturnType<typeof parsePlotExpression>['evaluate']>()
+  const ordered = new Map<string, {
+    calculate: ReturnType<typeof parsePlotExpression>['evaluate']
+    dependencies: string[]
+  }>()
   const visiting = new Set<string>()
   function resolve(key: string) {
     if (state.has(key) || ordered.has(key)) return
@@ -57,7 +60,7 @@ export function compileLab(raw: unknown) {
     const dependencies = new Set<string>()
     const term = atPath('derived.' + key, () => parsePlotExpression(derived.get(key)!, names, dependencies))
     for (const dependency of dependencies) resolve(dependency)
-    ordered.set(key, term.evaluate)
+    ordered.set(key, { calculate: term.evaluate, dependencies: [...dependencies] })
     visiting.delete(key)
   }
   for (const key of derived.keys()) resolve(key)
@@ -79,6 +82,12 @@ export function compileLab(raw: unknown) {
     if (node.type === 'text') texts.push(node.text)
     if (node.type === 'plot' && node.formula) texts.push(node.formula)
     if (node.type === 'steps') texts.push(...node.steps)
+    if (node.type === 'quiz' && node.explanation) texts.push(node.explanation)
+    if (node.type === 'plot' || node.type === 'chart') {
+      if (node.xLabel) texts.push(node.xLabel)
+      if (node.yLabel) texts.push(node.yLabel)
+    }
+    if (node.type === 'plot') node.curves?.forEach(curve => texts.push(curve.label))
     for (const content of texts) {
       for (const match of content.matchAll(/@\{([^}]*)\}/g)) {
         if (!names.has(match[1]!)) throw new Error('未知插值变量：' + match[1])
@@ -134,11 +143,30 @@ export function compileLab(raw: unknown) {
 
   function evaluate(inputs: ReadonlyMap<string, number>) {
     const values = new Map(inputs)
-    for (const [key, calculate] of ordered) {
+    for (const [key, { calculate }] of ordered) {
       const result = calculate(values)
       values.set(key, Number.isFinite(result) ? result : NaN)
     }
     return Object.fromEntries(values) as Record<string, number>
   }
-  return { spec, evaluate, initial: new Map([...state].map(([key, v]) => [key, v.initial] as const)) }
+
+  // Values belong to one mounted lab. An unchanged intermediate result also
+  // stops propagation to its dependants, including undefined -> undefined.
+  function update(values: Record<string, number>, key: string, value: number) {
+    const variable = state.get(key)
+    if (!variable || !acceptsValue(variable, value) || values[key] === value) return
+    const changed = new Set([key])
+    const scope = { get: (name: string) => values[name] }
+    values[key] = value
+    for (const [name, { dependencies, calculate }] of ordered) {
+      if (!dependencies.some(dependency => changed.has(dependency))) continue
+      const result = calculate(scope)
+      const next = Number.isFinite(result) ? result : NaN
+      if (Object.is(values[name], next)) continue
+      values[name] = next
+      changed.add(name)
+    }
+  }
+  const initial = new Map([...state].map(([key, v]) => [key, v.initial] as const))
+  return { spec, evaluate, update, initial }
 }

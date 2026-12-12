@@ -1,25 +1,36 @@
 <script setup lang="ts">
 import { quizGroupKey } from '~/utils/quiz-group'
-const props = defineProps<{ title: string; options?: string[]; answer: string | string[]; feedback?: 'submit' | 'instant'; explanations?: Record<string,string>; choice?: number }>()
+type Answer = string | number | boolean
+const props = defineProps<{ title: string; options?: Answer[]; answer: Answer | Answer[]; feedback?: 'submit' | 'instant'; explanations?: Record<string,string>; choice?: number }>()
 const emit = defineEmits<{ 'update:choice': [value: number] }>()
 const group = inject(quizGroupKey, null)
 const id = useId()
 const ready = ref(false)
 const submitted = ref(false)
 const local = ref('')
+// YAML may parse an unquoted answer as a number or a boolean.
+const options = computed(() => Array.isArray(props.options) ? props.options.map(String) : [])
 const single = computed({
-  get: () => props.choice === undefined ? local.value : props.options?.[props.choice - 1] ?? '',
+  get: () => props.choice === undefined ? local.value : options.value[props.choice - 1] ?? '',
   set(value: string) {
     local.value = value
-    if (props.choice !== undefined && props.options) emit('update:choice', props.options.indexOf(value) + 1)
+    if (props.choice !== undefined && options.value.length) emit('update:choice', options.value.indexOf(value) + 1)
   },
 })
 watch(() => props.choice, edit)
 const selected = ref<string[]>([])
-const multiple = computed(() => !!props.options?.length && Array.isArray(props.answer))
-const expected = computed(() => Array.isArray(props.answer) ? props.answer : [props.answer])
-const entered = computed(() => multiple.value ? selected.value : single.value.trim() ? [single.value.trim()] : [])
-const correct = computed(() => !props.options?.length ? expected.value.includes(single.value.trim()) : entered.value.length === expected.value.length && expected.value.every(value => entered.value.includes(value)))
+const multiple = computed(() => options.value.length > 0 && Array.isArray(props.answer))
+const expected = computed(() => (Array.isArray(props.answer) ? props.answer : [props.answer]).map(String))
+const entered = computed(() => {
+  if (multiple.value) return selected.value
+  const value = options.value.length ? single.value : single.value.trim()
+  return value ? [value] : []
+})
+const correct = computed(() => {
+  if (!entered.value.length) return false
+  if (!options.value.length) return expected.value.includes(single.value.trim())
+  return entered.value.length === expected.value.length && expected.value.every(value => entered.value.includes(value))
+})
 const visible = computed(() => group ? group.submitted.value : submitted.value || (props.feedback === 'instant' && entered.value.length > 0))
 onMounted(() => {
   ready.value = true
@@ -46,8 +57,10 @@ function edit() { submitted.value = false; if (group) group.submitted.value = fa
           <input :id="id + '-answer'" v-model.trim="single" class="article-text-field prose-quiz-answer" type="text" placeholder="输入答案" :disabled="!ready">
         </template>
       </fieldset>
-      <button v-if="ready && !group && feedback !== 'instant'" type="submit" class="text-link" :disabled="!entered.length">核对答案</button>
-      <span role="status" data-export-omit>{{ visible ? (correct ? '回答正确' : '再看一下解析') : '' }}</span>
+      <div class="prose-quiz-actions" data-export-omit>
+        <button v-if="ready && !group && feedback !== 'instant'" type="submit" class="text-link" :disabled="!entered.length">核对答案</button>
+        <span role="status">{{ !visible ? '' : !entered.length ? '未作答' : correct ? '回答正确' : '再看一下解析' }}</span>
+      </div>
     </form>
     <NoteReveal title="答案与解析" :open="visible" :hidden="ready && !visible" data-export-reveal>
       <p>{{ expected.join('、') }}</p>
