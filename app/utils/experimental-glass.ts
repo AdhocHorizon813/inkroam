@@ -18,6 +18,7 @@ export function mountExperimentalGlass() {
   const qualityStamps = new WeakMap<HTMLElement, string>()
   let modulePromise: Promise<EngineModule> | undefined
   let sequence = 0
+  let layoutDirty = true
   let disposed = false
   const wantsGlass = () => root.dataset.experimentalLiquidGlass === 'on'
     && root.dataset.visual === 'modern' && !reduceTransparency.matches
@@ -132,7 +133,8 @@ export function mountExperimentalGlass() {
     } }
   }
 
-  async function sync() {
+  async function sync(reason?: Event | 'quality') {
+    if (reason !== 'quality') layoutDirty = true
     const current = ++sequence
     if (disposed || !wantsGlass()) { detachAll(); return }
     try {
@@ -162,14 +164,20 @@ export function mountExperimentalGlass() {
       for (const host of targets) if (!surfaces.has(host)) surfaces.set(host, attach(host, engine))
       // Retained visible controls refresh layout; closing controls keep their
       // spring geometry and only align escaped optics to the animated owner.
-      for (const host of targets) {
-        if (host.dataset.glassModule !== 'indicator' && host.dataset.glassModule !== 'thumb') continue
-        surfaces.get(host)?.refreshLayout?.()
+      if (layoutDirty) {
+        layoutDirty = false
+        for (const host of targets) surfaces.get(host)?.refreshLayout?.()
       }
       // A slider in one group must not refresh every other control's filter.
+      const stamps = new Map<object, string>()
       surfaces.forEach((surface, host) => {
         if (host.hasAttribute('data-liquid-glass-dormant')) return
-        const stamp = JSON.stringify([root.dataset.colorMode, window.devicePixelRatio, effectiveGlassPreference(host, root.dataset)])
+        const preference = effectiveGlassPreference(host, root.dataset)
+        let stamp = stamps.get(preference)
+        if (!stamp) {
+          stamp = JSON.stringify([root.dataset.colorMode, window.devicePixelRatio, preference])
+          stamps.set(preference, stamp)
+        }
         if (qualityStamps.get(host) === stamp) return
         qualityStamps.set(host, stamp)
         surface.refreshQuality?.()
@@ -182,8 +190,14 @@ export function mountExperimentalGlass() {
     }
   }
 
-  const preferences = new MutationObserver(() => { void sync() })
-  preferences.observe(root, { attributes: true, attributeFilter: ['data-experimental-liquid-glass', 'data-visual', 'data-display-mode', 'data-glass-clarity', 'data-glass-antialias', 'data-glass-components', 'data-glass-global', 'data-nav-material', 'data-music-material', 'data-material', 'data-dropdown-material', 'data-color-mode'] })
+  const opticalAttributes = ['data-glass-clarity', 'data-glass-antialias', 'data-glass-components', 'data-glass-global']
+  const preferences = new MutationObserver(records => {
+    // Applying appearance writes several unchanged root attributes as well.
+    // Reconcile enabled surfaces, but leave live control springs alone for optics edits.
+    const changes = records.filter(record => record.attributeName && root.getAttribute(record.attributeName) !== record.oldValue)
+    if (changes.length) void sync(changes.every(record => opticalAttributes.includes(record.attributeName!)) ? 'quality' : undefined)
+  })
+  preferences.observe(root, { attributes: true, attributeOldValue: true, attributeFilter: ['data-experimental-liquid-glass', 'data-visual', 'data-display-mode', ...opticalAttributes, 'data-nav-material', 'data-music-material', 'data-material', 'data-dropdown-material', 'data-color-mode'] })
   const music = new MutationObserver(() => { void sync() })
   const pill = document.querySelector('.music-pill')
   // Playback transfers surface ownership from the idle button to the whole pill.

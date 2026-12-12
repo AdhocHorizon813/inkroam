@@ -104,7 +104,7 @@ onBeforeUnmount(() => { disposed = true; stopPageFinish(); destroy?.() })
 /* Keep the card's optical tint constant across the asynchronous lens decode.
    While the true-glass map is pending, paint the same tint directly on the card.
    Once decoded, the existing [data-liquid-glass-content] rule transfers that
-   paint to the real lens without the previous 68%-to-20% alpha jump.
+   paint to the full card frame without the previous 68%-to-20% alpha jump.
    This applies only to opt-in experimental content glass on Chromium; ordinary
    light/dark materials retain their original appearance. */
 @media not (prefers-reduced-transparency: reduce) {
@@ -137,19 +137,27 @@ onBeforeUnmount(() => { disposed = true; stopPageFinish(); destroy?.() })
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  /* Clip to the card without making it the lens's scroll container. */
   overflow: clip;
   pointer-events: none;
   visibility: hidden;
 }
 [data-liquid-glass-content] > .experimental-content-glass { visibility: visible; }
 .experimental-content-glass__lens {
-  position: absolute;
-  top: 0;
-  left: 0;
+  /* The negative top inset comes from the tile gutter. The frame clamps
+     both ends, including during compositor-only scrolling and fast seeks. */
+  position: sticky;
   width: 100%;
+}
+/* Paint the tint above the filtered backdrop across the entire card.
+   Only the viewport-sized lens needs a filter or a displacement map. */
+.experimental-content-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: rgb(17 24 39 / .20);
 }
-:root[data-color-mode='light'] .experimental-content-glass__lens {
+:root[data-color-mode='light'] .experimental-content-glass::after {
   background: rgb(250 250 248 / .22);
 }
 :root[data-visual='modern'] .glass-control-optics[data-liquid-glass-control] {

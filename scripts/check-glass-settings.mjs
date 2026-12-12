@@ -18,8 +18,13 @@ assert(Object.values(legacy).every((p, i) => {
 legacy.music.clarity = 8
 assert.equal(legacy.navbar.clarity, 42, 'Groups cannot share mutable preferences')
 const corrupt = normalizeGlassPreferences({ music: { clarity: Infinity, resolution: -9, pixelBudget: 900, aaScale: 10, enabled: false } })
-assert.deepEqual(corrupt.music, { clarity: 86, resolution: 0, pixelBudget: 1.5, aaScale: 1, enabled: false, antialias: false,
+assert.deepEqual(corrupt.music, { clarity: 86, ior: 1.5, resolution: 0, pixelBudget: 1.5, aaScale: 1, enabled: false, antialias: false,
   maxSide: 4096, maxFps: 0, settleDelay: 0, deform: true })
+assert.equal(normalizeGlassGlobal({ settings: { ior: NaN } }).settings.ior, 1.5)
+const indices = normalizeGlassPreferences({ thumb: { ior: .9 }, indicator: { ior: 3 }, music: { ior: 1.33 } })
+assert.equal(indices.thumb.ior, 1)
+assert.equal(indices.indicator.ior, 2)
+assert.equal(componentGlassQuality(indices.music, 330, 500, false, 2).ior, 1.33)
 
 const { document } = new Window()
 function host(module, ownerClass) {
@@ -99,6 +104,8 @@ assert.equal(throttle.deform, false)
 assert(componentGlassQuality({ ...p, clarity: 0 }, 100, 50, false, 1).blur > componentGlassQuality({ ...p, clarity: 100 }, 100, 50, false, 1).blur)
 
 const capture = JSON.parse(readFileSync(new URL('../docs/liquid-glass-tuned-2026-10-29.json', import.meta.url), 'utf8'))
+// Before IOR was configurable, all materials used the engine's fixed 1.50.
+for (const setup of [...Object.values(capture.components), capture.global.settings]) setup.ior = 1.5
 // The capture predates the radial wheel, so compare only the groups it recorded
 // (plus the tools-track alias) and pin the wheel's authored values separately.
 const { radial: radialDefaults, ...capturedDefaults } = createDefaultGlassPreferences()

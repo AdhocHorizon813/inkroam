@@ -60,7 +60,7 @@ export const DEFAULTS = Object.freeze({
 
 // Keys that change the displacement map itself. Everything else (position, strength) is a cheap
 // attribute update on an existing filter.
-const MAP_KEYS = ['width', 'height', 'radius', 'bezel', 'curvature', 'ior', 'invert', 'specular', 'specularWidth', 'lightAngle', 'edgeSoftness', 'rimGlow', 'boundedBezel', 'opticalProfile', 'refractionHeight'];
+const MAP_KEYS = ['width', 'height', 'radius', 'bezel', 'curvature', 'invert', 'specular', 'specularWidth', 'lightAngle', 'edgeSoftness', 'rimGlow', 'boundedBezel', 'opticalProfile', 'refractionHeight'];
 
 export const engine = detectEngine();
 
@@ -138,8 +138,10 @@ export function renderLensMap(options = {}, scale = 1) {
   // there. Use the same radius for coverage, refraction and rim lighting.
   const bezelLimit = (circular || p.boundedBezel) && r > 0 ? r : Infinity;
   const bezel = Math.min(Math.max(0.5, requestedBezel), bezelLimit);
-  const table = profileTable(p.curvature, p.ior);
-  const N = table.length - 1;
+  // At unity the displacement uniform is zero. Keep a usable normalized
+  // profile for the first frame of a drag away from that endpoint.
+  const table = circular ? null : profileTable(p.curvature, p.ior === 1 ? DEFAULTS.ior : p.ior);
+  const N = table ? table.length - 1 : 0;
   const rimWidth = Math.max(0.5, p.specularWidth);
   const aa = Math.max(sx, sy); // one map pixel of anti-aliasing at the rim
   const angle = (p.lightAngle * Math.PI) / 180;
@@ -152,9 +154,15 @@ export function renderLensMap(options = {}, scale = 1) {
   // horizontal axis. This keeps per-frame regeneration (squish, resize) inside the frame budget.
   const qw = Math.ceil(w / 2);
   const qh = Math.ceil(h / 2);
-  for (let j = 0; j < qh; j++) {
+  // Beyond the rounded corners, bevel, lighting and AA band the map is
+  // constant along each straight edge. Copy packed RGBA, including alpha.
+  const band = Math.max(r, bezel, rimWidth * (p.rimGlow ? 5 : 1), p.edgeSoftness || aa / 2);
+  const cols = Math.min(qw, Math.ceil(band / sx) + 1);
+  const rows = Math.min(qh, Math.ceil(band / sy) + 1);
+  const rgba = new Uint32Array(px.buffer, px.byteOffset, w * h);
+  for (let j = 0; j < rows; j++) {
     const y = (j + 0.5) * sy - hh; // <= 0
-    for (let i = 0; i < qw; i++) {
+    for (let i = 0; i < cols; i++) {
       const x = (i + 0.5) * sx - hw; // <= 0
       // Signed distance to the rounded rectangle, evaluated on |p|.
       const qx = -x - (hw - r);
@@ -204,6 +212,15 @@ export function renderLensMap(options = {}, scale = 1) {
       if (j2 !== j) write(px, (j2 * w + i) * 4, NEUTRAL + bx, NEUTRAL - by, rimLight(rim, -nx * lx + ny * ly, circular), a);
       if (i2 !== i && j2 !== j) write(px, (j2 * w + i2) * 4, NEUTRAL - bx, NEUTRAL - by, rimLight(rim, nx * lx + ny * ly, circular), a);
     }
+    if (cols < qw) {
+      const top = j * w, bottom = (h - 1 - j) * w;
+      rgba.fill(rgba[top + cols - 1], top + cols, top + w - cols);
+      if (top !== bottom) rgba.fill(rgba[bottom + cols - 1], bottom + cols, bottom + w - cols);
+    }
+  }
+  if (rows < qh) {
+    const source = (rows - 1) * w;
+    for (let j = rows; j < h - rows; j++) rgba.copyWithin(j * w, source, source + w);
   }
   ctx.putImageData(image, 0, 0);
   return { canvas, width: w, height: h, scale };
@@ -365,6 +382,12 @@ function bendScale(px, w, h) {
   return { scale: (2 * px) / w, kx: 1, ky: 1 };
 }
 
+// The table normalizes the peak bend. Restore its magnitude at grazing
+// incidence, tan(pi/2 - asin(1/n)) = sqrt(n² - 1), relative to 1.50.
+function indexBend(ior) {
+  return Math.sqrt(Math.max(0, ior ** 2 - 1) / (DEFAULTS.ior ** 2 - 1));
+}
+
 // Reassigning an identical SVG attribute still notifies the live filter graph.
 function setFilterAttribute(node, name, value) {
   const text = String(value);
@@ -437,7 +460,7 @@ export function createGlass(target, options = {}) {
   let version = 0;
   let frame = 0;
   let updateTimer = 0, shapeTimer = 0, lastFlush = -Infinity;
-  let pendingShape = '', shapeChangedAt = 0;
+  let pendingShape = '', pendingGeometry = '', shapeChangedAt = 0, shapeDelay = 0;
   let settleTimers = [];
   let destroyed = false;
   let box = { width: target.offsetWidth, height: target.offsetHeight };
@@ -515,9 +538,19 @@ export function createGlass(target, options = {}) {
     // Quantize the shape, not the page. Subpixel spring tails used to generate
     // dozens of almost identical PNGs. Moving a fixed-size lens reuses its map.
     const shape = { ...p, width: w, height: h, radius: snap(Math.min(p.radius, w / 2, h / 2)) };
-    const key = mapKeyOf(shape, scale);
-    if (pendingShape !== key) { pendingShape = key; shapeChangedAt = performance.now(); }
-    const remaining = Math.max(0, p.settleDelay - (performance.now() - shapeChangedAt));
+    // Circular controls use a fixed falloff; their index only changes the
+    // displacement uniform. Snell panels also refine the normalized profile.
+    const geometry = mapKeyOf(shape, scale);
+    const key = p.opticalProfile === 'circular' ? geometry : geometry + '|' + (p.ior === 1 ? DEFAULTS.ior : p.ior);
+    if (pendingShape !== key) {
+      // While scrubbing IOR, show the new strength immediately. Only bake the
+      // final falloff after input settles, not a large PNG at every tick.
+      shapeDelay = pendingGeometry === geometry ? 80 : 0;
+      pendingGeometry = geometry;
+      pendingShape = key;
+      shapeChangedAt = performance.now();
+    }
+    const remaining = Math.max(0, Math.max(shapeDelay, p.settleDelay) - (performance.now() - shapeChangedAt));
     clearTimeout(shapeTimer);
     if (wanted !== key && shown.key && remaining > 0) {
       // Keep the decoded texture stretched to the live geometry, then replace
@@ -545,7 +578,8 @@ export function createGlass(target, options = {}) {
       setFilterAttribute(graph.rimMix, 'k2', (1 - ambient) * opacity);
       setFilterAttribute(graph.rimMix, 'k3', ambient * opacity);
     }
-    const { scale: k, kx, ky } = bendScale(p.refraction, W, H);
+    const bend = p.refraction * indexBend(p.ior);
+    const { scale: k, kx, ky } = bendScale(bend, W, H);
     const scales = graph.displace.length === 3 ? [k, k * (1 + p.chroma / 2), k * (1 + p.chroma)] : [k];
     graph.displace.forEach((n, i) => setFilterAttribute(n, 'scale', scales[i]));
     if (graph.aspect) {
@@ -553,7 +587,7 @@ export function createGlass(target, options = {}) {
     }
     if (graph.blur) {
       setFilterAttribute(graph.blur, 'stdDeviation', `${p.blur / W} ${p.blur / H}`);
-      const pad = Math.ceil(p.refraction * (1 + p.chroma) + 3 * p.blur);
+      const pad = Math.ceil(bend * (1 + p.chroma) + 3 * p.blur);
       setRect(graph.blur, (x - pad) / W, (y - pad) / H, (w + 2 * pad) / W, (h + 2 * pad) / H);
     }
 
@@ -636,7 +670,9 @@ export const reducedMotion =
  * Critically-damped-ish spring for lens position and squish. `onUpdate(value, velocity)` runs every
  * frame until the spring settles. Honors prefers-reduced-motion by jumping straight to the target.
  */
-export function createSpring(initial, onUpdate, { stiffness = 520, damping = 38, mass = 1 } = {}) {
+export function createSpring(initial, onUpdate, { stiffness = 520, damping = 38, mass = 1, clock } = {}) {
+  const request = clock?.request ?? requestAnimationFrame;
+  const cancel = clock?.cancel ?? cancelAnimationFrame;
   let value = initial;
   let velocity = 0;
   let target = initial;
@@ -663,14 +699,14 @@ export function createSpring(initial, onUpdate, { stiffness = 520, damping = 38,
       return;
     }
     onUpdate(value, velocity);
-    frame = requestAnimationFrame(step);
+    frame = request(step);
   }
 
   return {
     set(next, { immediate = false } = {}) {
       target = next;
       if (immediate || reducedMotion.matches) {
-        if (frame) cancelAnimationFrame(frame);
+        if (frame) cancel(frame);
         frame = 0;
         value = next;
         velocity = 0;
@@ -679,7 +715,7 @@ export function createSpring(initial, onUpdate, { stiffness = 520, damping = 38,
       }
       if (!frame) {
         last = performance.now();
-        frame = requestAnimationFrame(step);
+        frame = request(step);
       }
     },
     get value() {
@@ -689,7 +725,7 @@ export function createSpring(initial, onUpdate, { stiffness = 520, damping = 38,
       return target;
     },
     stop() {
-      if (frame) cancelAnimationFrame(frame);
+      if (frame) cancel(frame);
       frame = 0;
     },
   };

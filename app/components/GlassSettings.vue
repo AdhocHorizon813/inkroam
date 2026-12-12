@@ -2,7 +2,7 @@
 import AppearanceMenuRow from './AppearanceMenuRow.vue'
 import GlassRange from './GlassRange.vue'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
-import { GLASS_GROUPS, type GlassGroup, type GlassPreferences, type GlassPreference, type GlassGlobalOverride } from '~/utils/glass-settings'
+import { GLASS_GROUPS, GLASS_IOR, type GlassGroup, type GlassPreferences, type GlassPreference, type GlassGlobalOverride } from '~/utils/glass-settings'
 import { createDefaultGlassGlobal, createDefaultGlassPreferences } from '~/utils/glass-defaults'
 
 const props = defineProps<{
@@ -81,7 +81,8 @@ const segments = (index: number, count: number) => ({ '--segment-transform': `tr
           </div>
         </fieldset>
         <AppearanceMenuRow :arrow="false" @click="requestDefaults">采用默认设置</AppearanceMenuRow>
-        <div v-for="group in groups" :key="group.id" class="glass-settings__component">
+        <!-- update() replaces one preference object. A drag can skip the other closed groups. -->
+        <div v-for="group in groups" :key="group.id" v-memo="[preference(group.id), available(group.id), expanded === group.id]" class="glass-settings__component">
           <AppearanceMenuRow :expanded="expanded === group.id" :aria-expanded="expanded === group.id" :aria-controls="`glass-settings-${group.id}`" @click="expanded = expanded === group.id ? null : group.id">{{ group.label }}</AppearanceMenuRow>
           <div :id="`glass-settings-${group.id}`" v-glass-presence="expanded === group.id" class="glass-settings__reveal" :class="{ expanded: expanded === group.id }" :inert="expanded !== group.id" :aria-hidden="expanded !== group.id" :data-glass-page-hidden="expanded !== group.id ? 'true' : undefined">
             <div class="glass-settings__clip"><div class="glass-settings__body">
@@ -100,6 +101,19 @@ const segments = (index: number, count: number) => ({ '--segment-transform': `tr
                     <input :id="`clarity-${group.id}`" :aria-describedby="`clarity-hint-${group.id}`" type="range" min="0" max="100" step="1" :value="preference(group.id).clarity" :style="{ '--range-progress': `${preference(group.id).clarity}%` }" @input="update(group.id, 'clarity', Number(($event.target as HTMLInputElement).value))">
                   </GlassRange>
                   <p :id="`clarity-hint-${group.id}`" class="setting-hint glass-settings__option-hint">较低的通透度会增加磨砂效果。</p>
+                </div>
+                <div class="setting-group">
+                  <div class="range-heading">
+                    <label class="setting-label" :for="`ior-${group.id}`">折射率</label>
+                    <output :for="`ior-${group.id}`">{{ preference(group.id).ior.toFixed(2) }}</output>
+                  </div>
+                  <GlassRange :active="expanded === group.id">
+                    <input :id="`ior-${group.id}`" :aria-describedby="`ior-hint-${group.id}`" type="range"
+                      :min="GLASS_IOR.min" :max="GLASS_IOR.max" :step="GLASS_IOR.step" :value="preference(group.id).ior"
+                      :style="{ '--range-progress': (preference(group.id).ior - GLASS_IOR.min) / (GLASS_IOR.max - GLASS_IOR.min) * 100 + '%' }"
+                      @input="update(group.id, 'ior', ($event.target as HTMLInputElement).valueAsNumber)">
+                  </GlassRange>
+                  <p :id="`ior-hint-${group.id}`" class="setting-hint glass-settings__option-hint">默认 1.50。数值越高，边缘折射越强。设为 1.00 时只保留磨砂与高光。</p>
                 </div>
                 <fieldset class="setting-group">
                   <legend class="setting-label">玻璃抗锯齿</legend>

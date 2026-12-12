@@ -22,6 +22,6 @@ export function componentGlassQuality(p: GlassPreference, width: number, height:
   // A real per-surface area limit, including AA. Large surfaces may fall below
   // one map pixel/CSS pixel; this is an explicit user quality trade-off.
   quality.mapScale = Math.min(sampling, Math.sqrt(p.pixelBudget * 1_000_000 / Math.max(1, width * height)), p.maxSide / Math.max(1, width, height))
-  return { ...quality, maxFps: p.maxFps, settleDelay: p.settleDelay, deform: p.deform }
+  return { ...quality, ior: p.ior, maxFps: p.maxFps, settleDelay: p.settleDelay, deform: p.deform }
 }
 

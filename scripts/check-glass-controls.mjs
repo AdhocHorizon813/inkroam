@@ -141,7 +141,7 @@ function fixture({ slider, portaled, nativeAnchors, withSubpage, withDock, withR
     window, MutationObserver: Observer, ResizeObserver: Observer, clearTimeout: id => timers.delete(id),
     cancelAnimationFrame: id => frames.delete(id), requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId },
     CSS: { supports: () => nativeAnchors },
-    currentGlassQuality: (_w, _h, _theme, el) => ({ ...glassQuality(86, false),
+    currentGlassQuality: (_w, _h, _theme, el) => ({ ...glassQuality(86, false), ior: 1.33,
       ...(articleToolbar && el === group ? { deform: articleTrackDeform } : {}) }),
     getComputedStyle: el => ({ opacity: el.opacity ?? '1', zIndex: el.zIndex ?? 'auto', direction, font: '500 12px sans-serif', letterSpacing: '0px', columnGap: '4px', padding: '0px', textTransform: 'none' }) })
   vm.runInContext(compiled + '\nglobalThis.attach = attachGlassControl;', context)
@@ -166,6 +166,7 @@ assert.equal(nav.group.children.length, 3)
 assert.equal(nav.springs[0].config.stiffness, 1000)
 assert.equal(nav.calls[0].options.opticalProfile, 'circular')
 assert.equal(nav.calls[0].options.blur, 0, 'Indicator starts fully clear independently of clarity')
+assert.equal(nav.calls[0].options.ior, 1.33)
 assert.equal(nav.calls[0].updates.at(-1).blur, 0, 'Indicator stays clear on refresh')
 assert.equal(nav.calls[0].updates.at(-1).rimOpacity, 0, 'Idle indicator has no raised optical rim')
 assert.equal(nav.host.getAttribute('data-liquid-glass-active'), null, 'No visual override before decode')
@@ -173,7 +174,11 @@ nav.decode()
 assert.equal(nav.host.getAttribute('data-liquid-glass-control'), '')
 nav.event(nav.second, 'pointerenter', { pointerType: 'mouse' })
 assert.equal(nav.springs[0].target, 44, 'Hover never moves the selected indicator center')
-nav.springs[0].tick(50, 500)
+const beforeTick = nav.calls[0].updates.length
+nav.springs[0].config.clock.request(() => nav.springs[0].tick(50, 500))
+nav.springs[1].config.clock.request(() => nav.springs[1].tick(0, 0))
+nav.flushFrame()
+assert.equal(nav.calls[0].updates.length, beforeTick + 1, 'Two spring axes share one paint')
 assert(nav.calls[0].updates.at(-1).width > 80, 'Velocity stretches lens width')
 assert(nav.calls[0].updates.at(-1).height < 32, 'Velocity squashes height')
 nav.event(nav.group, 'pointerleave')
@@ -299,6 +304,7 @@ assert.equal(range.springs[0].target, 180, 'Property-only updates resync')
 range.springs[1].tick(1, 0)
 const pressedThumb = range.calls[0].updates.at(-1)
 assert.equal(pressedThumb.refraction, 6, 'Press must not increase the thumb bend into an exaggerated rim copy')
+assert.equal(pressedThumb.ior, 1.33)
 assert.equal(range.calls[0].updates.at(-1).width, 42, 'Press expands thumb')
 assert.equal(range.calls[0].updates.at(-1).height, 28)
 assert.equal(range.calls[0].updates.at(-1).refractionHeight, 28 * .45, 'Pressed thumb keeps a proportional refractive band')
@@ -443,6 +449,7 @@ assert.equal(masked.calls[0].el, masked.host, 'Indicator stays inline to sample 
 assert.equal(masked.calls[1].el.parentElement, masked.panel, 'Track escapes the masked scroll backdrop root')
 assert.equal(masked.panel.firstChild, masked.calls[1].el, 'Track paints before labels, indicator paints above them')
 assert.equal(masked.calls[1].options.refraction, 12, 'Track refracts even with no press')
+assert.equal(masked.calls[1].options.ior, 1.33)
 assert.equal(masked.calls[0].options.blur, 0, 'Moving pill never blurs the sampled labels')
 assert.equal(masked.calls[0].updates.at(-1).blur, 0, 'Moving pill remains clear after geometry updates')
 assert(masked.calls[1].options.blur > 0, 'Track keeps clarity-driven frost')
@@ -500,6 +507,14 @@ const pixels = vm.createContext({ navigator: { userAgent: 'Chrome/154' },
   } },
 })
 vm.runInContext(core + '\nglobalThis.renderMap = renderLensMap;', pixels)
+assert.equal(pixels.indexBend(1), 0)
+assert.equal(pixels.indexBend(1.5), 1)
+assert(pixels.indexBend(1.33) < 1 && pixels.indexBend(2) > 1)
+const wide = pixels.renderMap({ width: 301, height: 131, radius: 11, boundedBezel: true }, 1).canvas.data
+const sample = (x, y) => wide.slice((y * 301 + x) * 4, (y * 301 + x + 1) * 4)
+assert.deepEqual(sample(150, 0), sample(11, 0), 'Straight top rim keeps its lighting across the copied span')
+assert.deepEqual(sample(0, 65), sample(0, 11), 'Straight left rim keeps its bend across copied rows')
+assert.deepEqual([...sample(150, 65)], [128, 128, 128, 255], 'Center of an odd-sized panel stays neutral')
 const shape = { width: 80, height: 32, radius: 9 }
 const original = pixels.renderMap(shape, 2).canvas.data
 const softened = pixels.renderMap({ ...shape, edgeSoftness: 1.25 }, 2).canvas.data

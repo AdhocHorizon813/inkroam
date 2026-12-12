@@ -46,4 +46,6 @@ export interface GlassSpring {
   stop(): void
 }
 export function createSpring(initial: number, update: (value: number, velocity: number) => void,
-  options?: { stiffness?: number; damping?: number; mass?: number }): GlassSpring
+  options?: { stiffness?: number; damping?: number; mass?: number
+    clock?: { request(step: FrameRequestCallback): number; cancel(id: number): void }
+  }): GlassSpring

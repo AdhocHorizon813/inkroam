@@ -225,17 +225,58 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     el.addEventListener(name, fn)
     cleanups.push(() => el.removeEventListener(name, fn))
   }
-  const position = engine.createSpring(0, (value, speed) => { x = value; velocity = speed; render(); finishRelease() },
+  // One clock per control: integrate every moving axis before measuring or
+  // writing the lens. Immediate assignments still finish in the current task.
+  let motionFrame = 0, ticket = 0, batching = false, needsPaint = false
+  const steps = new Map<number, FrameRequestCallback>()
+  function batchMotion(change: () => void) {
+    if (batching) { change(); return }
+    batching = true
+    try { change() } finally { batching = false }
+    if (needsPaint) { needsPaint = false; render() }
+  }
+  const clock = {
+    request(step: FrameRequestCallback) {
+      steps.set(++ticket, step)
+      if (!motionFrame) motionFrame = requestAnimationFrame(now => {
+        motionFrame = 0
+        const end = ticket
+        batchMotion(() => {
+          for (const [id, advance] of steps) {
+            if (id > end) break
+            steps.delete(id)
+            advance(now)
+          }
+        })
+      })
+      return ticket
+    },
+    cancel(id: number) {
+      steps.delete(id)
+      if (!steps.size && motionFrame) {
+        cancelAnimationFrame(motionFrame)
+        motionFrame = 0
+      }
+    },
+  }
+  function spring(initial: number, change: (value: number, speed: number) => void, config: { stiffness: number; damping: number }) {
+    return engine.createSpring(initial, (value, speed) => {
+      change(value, speed)
+      if (batching) needsPaint = true
+      else render()
+    }, { ...config, clock })
+  }
+  const position = spring(0, (value, speed) => { x = value; velocity = speed; finishRelease() },
     { stiffness: slider ? 900 : 1000, damping: slider ? 50 : 2 * Math.sqrt(1000) })
-  const pressure = engine.createSpring(0, value => { press = value; render() },
+  const pressure = spring(0, value => { press = value },
     { stiffness: slider ? 520 : 1000, damping: slider ? 32 : 2 * Math.sqrt(1000) })
-  const widthSpring = engine.createSpring(0, value => { targetWidth = value; render() }, { stiffness: 380, damping: 32 })
-  const heightSpring = engine.createSpring(0, value => { targetHeight = value; render() }, { stiffness: 380, damping: 32 })
-  const verticalSpring = engine.createSpring(0, value => { targetY = value; render() }, { stiffness: 380, damping: 32 })
+  const widthSpring = spring(0, value => { targetWidth = value }, { stiffness: 380, damping: 32 })
+  const heightSpring = spring(0, value => { targetHeight = value }, { stiffness: 380, damping: 32 })
+  const verticalSpring = spring(0, value => { targetY = value }, { stiffness: 380, damping: 32 })
   // Separate underdamped axes reproduce the lifted, soft lens
   // DampedDragAnimation. Stiffness/damping ratios converted to unit-mass springs.
-  const inflationSpringX = engine.createSpring(1, value => { inflationX = value; render() }, { stiffness: 250, damping: 2 * .6 * Math.sqrt(250) })
-  const inflationSpringY = engine.createSpring(1, value => { inflationY = value; render() }, { stiffness: 250, damping: 2 * .7 * Math.sqrt(250) })
+  const inflationSpringX = spring(1, value => { inflationX = value }, { stiffness: 250, damping: 2 * .6 * Math.sqrt(250) })
+  const inflationSpringY = spring(1, value => { inflationY = value }, { stiffness: 250, damping: 2 * .7 * Math.sqrt(250) })
   function pressIndicator() {
     if (pressedPointer === null || press < .01) trackOrigin = x
     releasePending = false
@@ -386,7 +427,9 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     const stretch = quality.deform === false || (!slider && dragged) ? 0 : Math.min(slider ? 10 : 14, Math.abs(velocity) * .02)
     const deformation = quality.deform !== false ? press : 0
     const progress = Math.max(0, Math.min(1, press))
-    const speed = velocity / Math.max(1, group!.clientWidth) / 10
+    const gw = group!.clientWidth, gh = group!.offsetHeight
+    const trackRadius = trackController ? parseFloat(getComputedStyle(group!).borderTopLeftRadius) || 14 : 0
+    const speed = velocity / Math.max(1, gw) / 10
     const clampSpeed = (v: number) => Math.max(-.2, Math.min(.2, v))
     // Lift slightly past the rail, without a fixed 24px vertical expansion.
     // Use fixed-pixel
@@ -399,7 +442,7 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     const extraWidth = quality.deform === false ? 0 : Math.max(-2, Math.min(26,
       pressWidth * liftX + 16 * clampSpeed(speed * .75)))
     const verticalLift = navbar ? targetHeight * .22 : Math.min(targetHeight * .34,
-      Math.max(targetHeight * .22, group!.offsetHeight - targetHeight + 4))
+      Math.max(targetHeight * .22, gh - targetHeight + 4))
     const extraHeight = quality.deform === false ? 0 : verticalLift * liftY
     const sy = quality.deform === false ? 1 : 1 - clampSpeed(speed * .25)
     // Only while the Navbar lens inflates, morph its base width toward a
@@ -419,7 +462,7 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     // Keep those glyphs legible at every clarity: the pill never frosts.
     // The separate rail (and actual range thumbs) still follow their clarity.
     controller.update({ x: 0, y: 0, width: w, height: h, radius,
-      blur: slider ? quality.blur : 0, mapScale: quality.mapScale,
+      blur: slider ? quality.blur : 0, mapScale: quality.mapScale, ior: quality.ior,
       maxFps: quality.maxFps, settleDelay: quality.settleDelay,
       edgeSoftness: quality.edgeSoftness, rimGlow: 0, boundedBezel: true,
       // Both controls bend along the actual rounded silhouette. Keep the
@@ -457,21 +500,20 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     // toolbar already owns its glass, but still follows the dragged indicator.
     if (trackController || articleToolbar) {
       const trackDeform = articleToolbar
-        ? currentGlassQuality(group!.clientWidth, group!.offsetHeight, group!.dataset.glassTheme, group!).deform
+        ? currentGlassQuality(gw, gh, group!.dataset.glassTheme, group!).deform
         : quality.deform
-      const fraction = Math.max(-1, Math.min(1, (x - trackOrigin) / Math.max(1, group!.clientWidth)))
+      const fraction = Math.max(-1, Math.min(1, (x - trackOrigin) / Math.max(1, gw)))
       const shift = trackDeform === false ? 0 : Math.sign(fraction) * 4 * (1 - (1 - Math.abs(fraction)) ** 3) * progress
       group!.style.setProperty('translate', `${shift}px 0`)
     }
     if (trackController) {
       const growth = quality.deform === false ? 0 : 2 * progress
-      const gw = group!.clientWidth, gh = group!.offsetHeight
       // A small lift of the whole rail, independent of the selected tab width.
       lens.style.transform = `scale(${1 + growth / Math.max(1, gw)}, ${1 + growth / Math.max(1, gh)})`
       if (!portaled) {
         lens.style.left = '0'; lens.style.top = '0'
         lens.style.width = `${gw}px`; lens.style.height = `${gh}px`
-        lens.style.borderRadius = `${parseFloat(getComputedStyle(group!).borderTopLeftRadius) || 14}px`
+        lens.style.borderRadius = `${trackRadius}px`
       }
       const trackQuality = currentGlassQuality(gw, gh, host.dataset.glassTheme, host)
       // The previous fixed light tint stayed hazy even at 100% clarity.
@@ -484,7 +526,7 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
         lens.style.setProperty('--glass-track-tint-strength', tintStrength)
       }
       trackController.update({ width: gw, height: gh,
-        radius: parseFloat(getComputedStyle(group!).borderTopLeftRadius) || 14,
+        radius: trackRadius,
         ...trackQuality,
       })
     }
@@ -515,10 +557,12 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
       pressIndicator()
       releasePending = pressedPointer === null
     }
-    widthSpring.set(width, { immediate })
-    heightSpring.set(height, { immediate })
-    verticalSpring.set(centerY, { immediate })
-    position.set(center, { immediate })
+    batchMotion(() => {
+      widthSpring.set(width, { immediate })
+      heightSpring.set(height, { immediate })
+      verticalSpring.set(centerY, { immediate })
+      position.set(center, { immediate })
+    })
   }
   function readRange(immediate = false) {
     if (!input || host.hasAttribute('data-liquid-glass-dormant')) return
@@ -594,7 +638,7 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
       opticalProfile: 'circular', refractionHeight: slider ? 18 * .45 : .5,
       ...(!slider ? { lightAngle: 45, refraction: 0, rimOpacity: 0 } : {}),
       rimGlow: 0, boundedBezel: true,
-      blur: slider ? quality.blur : 0, mapScale: quality.mapScale, edgeSoftness: quality.edgeSoftness,
+      blur: slider ? quality.blur : 0, mapScale: quality.mapScale, edgeSoftness: quality.edgeSoftness, ior: quality.ior,
       maxFps: quality.maxFps, settleDelay: quality.settleDelay })
     if (hasTrack) trackController = engine.createGlass(lens, {
       mode: 'backdrop', opticalProfile: 'circular', refractionHeight: 8,
@@ -782,13 +826,12 @@ export function attachGlassControl(host: HTMLElement, engine: Engine) {
     }
     if (host.closest('[data-glass-presence="closing"]')) { alignAllOptics(); return }
     syncNavbarReferenceWidth()
-    if (slider) readRange(true)
-    // Page-finish synchronizes every glass surface after router-link-active has
-    // changed. Snapping the navbar to its target here cancels the selection
-    // spring that the route/class observer already started. Keep its motion
-    // continuous; other controls still align immediately on layout refresh.
-    else if (!dragged) target(selected(), !navbar)
-    render()
+    batchMotion(() => {
+      if (slider) readRange(true)
+      // Preserve navbar selection motion across page-finish notifications.
+      else if (!dragged) target(selected(), !navbar)
+      needsPaint = true
+    })
   }
   function setDormant(value: boolean) {
     if (value) {

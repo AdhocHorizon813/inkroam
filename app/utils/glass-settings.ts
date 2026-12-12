@@ -16,9 +16,11 @@ export const GLASS_GROUPS = [
   { id: 'thumb', label: '滑条玻璃滑块', material: '', owner: '跟随所在组件的材质' },
 ] as const
 export type GlassGroup = typeof GLASS_GROUPS[number]['id']
+export const GLASS_IOR = { min: 1, max: 2, step: .01, initial: 1.5 } as const
 export interface GlassPreference {
   enabled: boolean
   clarity: number
+  ior: number
   antialias: boolean
   aaScale: number
   resolution: number // 0 = device DPR (bounded); otherwise pixels per CSS pixel
@@ -32,29 +34,32 @@ export type GlassPreferences = Record<GlassGroup, GlassPreference>
 export interface GlassGlobalOverride { enabled: boolean; settings: GlassPreference }
 export function normalizeGlassGlobal(raw?: unknown): GlassGlobalOverride {
   const value = raw && typeof raw === 'object' ? raw as Partial<GlassGlobalOverride> : {}
-  return { enabled: value.enabled === true, settings: normalizeGlassPreferences({ navbar: value.settings }).navbar }
+  return { enabled: value.enabled === true, settings: normalizePreference(value.settings, 86, false) }
 }
 const bounded = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback
+function normalizePreference(item: unknown, clarity: number, antialias: boolean): GlassPreference {
+  const p = item && typeof item === 'object' ? item as Partial<GlassPreference> : {}
+  return {
+    enabled: p.enabled !== false,
+    clarity: bounded(p.clarity, 0, 100, clarity),
+    ior: Math.round(bounded(p.ior, GLASS_IOR.min, GLASS_IOR.max, GLASS_IOR.initial) * 100) / 100,
+    antialias: typeof p.antialias === 'boolean' ? p.antialias : antialias,
+    aaScale: [1, 1.5, 2].includes(p.aaScale!) ? p.aaScale! : 1,
+    resolution: [0, .25, .5, .75, 1, 1.5, 2].includes(p.resolution!) ? p.resolution! : 0,
+    pixelBudget: [.5, 1.5, 3].includes(p.pixelBudget!) ? p.pixelBudget! : 1.5,
+    maxSide: [1024, 2048, 4096].includes(p.maxSide!) ? p.maxSide! : 4096,
+    maxFps: [0, 15, 30, 60].includes(p.maxFps!) ? p.maxFps! : 0,
+    settleDelay: [0, 80, 160].includes(p.settleDelay!) ? p.settleDelay! : 0,
+    deform: p.deform !== false,
+  }
+}
 export function normalizeGlassPreferences(raw?: unknown, clarity = 86, antialias = false): GlassPreferences {
   const source = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const fallback = bounded(clarity, 0, 100, 86)
   return Object.fromEntries(GLASS_GROUPS.map(({ id }) => {
-    // The toolbar previously shared tools preferences. Preserve that exact
-    // appearance once, then persist its independently editable track settings.
     const item = source[id] ?? (id === 'tools-track' ? source.tools : undefined)
-    const p = item && typeof item === 'object' ? item as Partial<GlassPreference> : {}
-    return [id, {
-      enabled: p.enabled !== false,
-      clarity: bounded(p.clarity, 0, 100, id === 'radial' ? 75 : bounded(clarity, 0, 100, 86)),
-      antialias: typeof p.antialias === 'boolean' ? p.antialias : antialias,
-      aaScale: [1, 1.5, 2].includes(p.aaScale!) ? p.aaScale! : 1,
-      resolution: [0, .25, .5, .75, 1, 1.5, 2].includes(p.resolution!) ? p.resolution! : 0,
-      pixelBudget: [.5, 1.5, 3].includes(p.pixelBudget!) ? p.pixelBudget! : 1.5,
-      maxSide: [1024, 2048, 4096].includes(p.maxSide!) ? p.maxSide! : 4096,
-      maxFps: [0, 15, 30, 60].includes(p.maxFps!) ? p.maxFps! : 0,
-      settleDelay: [0, 80, 160].includes(p.settleDelay!) ? p.settleDelay! : 0,
-      deform: p.deform !== false,
-    }]
+    return [id, normalizePreference(item, id === 'radial' ? 75 : fallback, antialias)]
   })) as GlassPreferences
 }
 
@@ -78,13 +83,15 @@ export function glassMaterialKey(host: HTMLElement): string {
 }
 
 let cachedText: string | undefined, cached: GlassPreferences | undefined
+let cachedClarity: string | undefined, cachedAA: string | undefined
 export function readGlassPreferences(data: DOMStringMap): GlassPreferences {
   const text = data.glassComponents
-  if (cached && text !== undefined && text === cachedText) return cached
+  if (cached && text === cachedText && cachedClarity === data.glassClarity && cachedAA === data.glassAntialias) return cached
   let raw: unknown
   try { raw = text ? JSON.parse(text) : undefined } catch { /* Broken storage keeps safe defaults. */ }
   const result = normalizeGlassPreferences(raw, Number(data.glassClarity ?? 86), data.glassAntialias === 'on')
   cachedText = text; cached = result
+  cachedClarity = data.glassClarity; cachedAA = data.glassAntialias
   return result
 }
 export function glassSurfaceEnabled(host: HTMLElement, data: DOMStringMap): boolean {
