@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { DARK_DEFAULTS } from './app/utils/appearance-defaults'
+import { glassFirstPaint } from './app/utils/glass-first-paint'
 import { assertEncryptedNotes } from './scripts/lib/encrypted-notes-guard'
 
 const projectRoot = fileURLToPath(new URL('.', import.meta.url))
@@ -67,11 +68,11 @@ export default defineNuxtConfig({
     // GitHub Pages 子路径部署时由 Actions 注入 BASE_PATH（如 /仓库名/）；本地默认 '/'
     baseURL: (globalThis as any)?.process?.env?.BASE_PATH || '/',
     head: {
+      script: [{ key: 'glass-first-paint', innerHTML: glassFirstPaint, tagPosition: 'head' }],
       htmlAttrs: {
         lang: 'zh-CN',
-        /* 首帧（JS 挂载前）固定按深色 + 深色出厂默认渲染：服务端拿不到系统明暗，而「深色优先」
-           与 theme-color（#0a0d1b）一致，也避免浅色页面先闪一帧深色。材质因此保持云母，
-           与 main.css 里那组深色模糊兜底配套；挂载后由 AppearancePanel 按偏好/系统改写。 */
+        /* 服务端使用深色出厂值。已启用正文漫光玻璃的访客在首次绘制前恢复卡片和底图，
+           挂载后由 AppearancePanel 接管全部外观设置。 */
         'data-visual': 'modern',
         'data-background-tint': 'on',
         'data-material': DARK_DEFAULTS.contentMaterial,

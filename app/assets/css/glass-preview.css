@@ -1,0 +1,15 @@
+/* Ship with the page, including on direct visits before Vue mounts. The lens
+   takes over this same blur and tint atomically when its map is decoded. */
+@media not (prefers-reduced-transparency: reduce) {
+  :root[data-visual='modern'][data-glass-content-preview='on']
+  :is(.hero, .latest-section, .manifesto, .standard-page, .article-page):not([data-liquid-glass-content]) {
+    background: rgb(17 24 39 / .20) !important;
+    border-color: transparent !important;
+    backdrop-filter: blur(var(--glass-preview-blur)) !important;
+    -webkit-backdrop-filter: blur(var(--glass-preview-blur)) !important;
+  }
+  :root[data-visual='modern'][data-color-mode='light'][data-glass-content-preview='on']
+  :is(.hero, .latest-section, .manifesto, .standard-page, .article-page):not([data-liquid-glass-content]) {
+    background: rgb(250 250 248 / .22) !important;
+  }
+}

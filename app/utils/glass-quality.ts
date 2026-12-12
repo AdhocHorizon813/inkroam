@@ -1,9 +1,13 @@
 import type { GlassPreference } from './glass-settings'
-// Clarity is optical diffusion, not white opacity. Keep the tint independent.
-export function glassQuality(clarity: number, antialias: boolean, width = 0, height = 0, light = false, dpr = 1) {
+// Shared by the initial CSS backdrop and the decoded optical filter.
+export function glassBlur(clarity: number) {
   const clear = Number.isFinite(clarity) ? Math.max(0, Math.min(100, clarity)) : 86
+  return 24 * Math.pow(1 - clear / 100, 1.5)
+}
+
+export function glassQuality(clarity: number, antialias: boolean, width = 0, height = 0, light = false, dpr = 1) {
   return {
-    blur: 24 * Math.pow(1 - clear / 100, 1.5),
+    blur: glassBlur(clarity),
     // Resolution follows DPR. AA only changes boundary coverage, never quadruples
     // the textures of every panel/control. Avoid the old sub-CSS-pixel maps.
     mapScale: Math.max(1, Math.min(Math.max(1, dpr), 2,

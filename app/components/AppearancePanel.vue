@@ -4,6 +4,7 @@ import GlassSettings from './GlassSettings.vue'
 import RadialShortcutSettings from './RadialShortcutSettings.vue'
 import { useRadialShortcut } from '~/composables/useRadialShortcut'
 import { createDefaultGlassGlobal, createDefaultGlassPreferences } from '~/utils/glass-defaults'
+import { glassBlur } from '~/utils/glass-quality'
 import { normalizeGlassPreferences, normalizeGlassGlobal, type GlassGlobalOverride, type GlassPreferences } from '~/utils/glass-settings'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { supportsEmbeddedPdf } from '~/utils/pdf-embed'
@@ -414,11 +415,13 @@ function applyAppearance() {
     && (/Chrome\//.test(navigator.userAgent) || (navigator as Navigator & {
       userAgentData?: { brands?: { brand: string }[] }
     }).userAgentData?.brands?.some(brand => /Chromium/.test(brand.brand)) === true)
-  const contentGlassEnabled = state.glassGlobal.enabled
-    ? state.glassGlobal.settings.enabled
-    : state.glassComponents.content.enabled
+  const contentGlass = state.glassGlobal.enabled ? state.glassGlobal.settings : state.glassComponents.content
+  const contentGlassEnabled = contentGlass.enabled
   root.dataset.glassContentPreview = root.dataset.experimentalLiquidGlass === 'on'
     && state.contentMaterial === 'liquid' && contentGlassEnabled && blink ? 'on' : 'off'
+  if (root.dataset.glassContentPreview === 'on') {
+    root.style.setProperty('--glass-preview-blur', `${glassBlur(contentGlass.clarity)}px`)
+  } else root.style.removeProperty('--glass-preview-blur')
   root.dataset.glassClarity = String(state.glassClarity)
   root.dataset.glassAntialias = state.glassAntialias ? 'on' : 'off'
   const glassGlobal = JSON.stringify(state.glassGlobal)

@@ -11,6 +11,13 @@ import QuickRadialMenu from '~/components/QuickRadialMenu.vue'
 import NavDepthLight from '~/components/NavDepthLight.vue'
 import ExperimentalGlass from '~/components/ExperimentalGlass.client.vue'
 
+// Start the opt-in import alongside hydration. The adapter reuses this module
+// and remains the sole owner of DOM work and engine error handling.
+if (import.meta.client && document.documentElement.dataset.glassContentPreview === 'on'
+  && !window.matchMedia('(prefers-reduced-transparency: reduce)').matches) {
+  void import('./vendor/liquidglass/liquid-glass.js').catch(() => {})
+}
+
 const config = useRuntimeConfig()
 const route = useRoute()
 function onBrandClick(event: MouseEvent) {
@@ -56,7 +63,8 @@ watch([() => route.path, () => route.name === 'archive' ? route.query.folder : u
         ':scope > .page-intro > *, :scope > .search-results > .search-results__heading > *, :scope > .search-results > .search-group > .search-result > *, :scope > .search-results > .search-empty',
       )
       : surface.children
-    return Array.from(elements).filter((element): element is HTMLElement => element instanceof HTMLElement)
+    return Array.from(elements).filter((element): element is HTMLElement =>
+      element instanceof HTMLElement && !element.classList.contains('experimental-content-glass'))
   })
 
   targets.forEach(target => target.setAttribute('data-route-enter-pending', ''))

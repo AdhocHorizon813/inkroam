@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { parse } from 'vue/compiler-sfc'
 import * as glassDefaults from '../../app/utils/glass-defaults.ts'
 import * as glassSettings from '../../app/utils/glass-settings.ts'
+import * as glassQuality from '../../app/utils/glass-quality.ts'
 import * as appearanceStorage from '../../app/utils/appearance-storage.ts'
 import * as appearanceDefaults from '../../app/utils/appearance-defaults.ts'
 
@@ -17,6 +18,7 @@ export const template = descriptor.template.content
 const modules = new Map([
   ['~/utils/glass-defaults', glassDefaults],
   ['~/utils/glass-settings', glassSettings],
+  ['~/utils/glass-quality', glassQuality],
   ['~/utils/appearance-storage', appearanceStorage],
   ['~/utils/appearance-defaults', appearanceDefaults],
   ['~/utils/pdf-embed', { supportsEmbeddedPdf: () => false }],
