@@ -10,3 +10,5 @@ docs/work-checkpoint.md
 tmp
 # Confidential originals and keys: never serve or commit this directory.
 /.private/
+# Blender Cache
+optix7cache.db

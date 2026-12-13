@@ -5,6 +5,7 @@ import { locate, originOf, paginate, type Edition, type Place } from './pages'
 import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { rates, useRoomClock } from './clock'
+import { loadSetting, settings, type Setting } from './settings'
 import './inkroom.css'
 
 const props = defineProps<{ body: HTMLElement; title: string; date: string }>()
@@ -23,6 +24,14 @@ const page = ref(0), single = ref(false), size = ref(21)
 const minSize=14, maxSize=32
 const draftSize=ref(size.value)
 const svgBackground=ref(true)
+const setting=ref<Setting>('valley')
+const requested=ref<Setting>()
+const sceneError=ref(false)
+const flying=ref(false)
+const flightButtons=[
+  {code:'KeyW',label:'前进'}, {code:'KeyS',label:'后退'},
+  {code:'KeyE',label:'上升'}, {code:'KeyQ',label:'下降'},
+]
 const preview = ref<number | null>(null)
 const shown = computed(()=>preview.value ?? page.value)
 const level = ref(matchMedia('(pointer:coarse)').matches ? 0 : 1)
@@ -31,7 +40,7 @@ const edition = shallowRef<Edition>()
 const total = computed(() => edition.value?.pages.length || 0)
 const first = computed(() => single.value ? shown.value : shown.value - shown.value%2)
 const last = computed(() => Math.min(first.value+(single.value ? 1 : 2),total.value))
-const back = ref<number[]>([])
+const back = ref<{ page:number; reference:boolean }[]>([])
 const start = originOf(props.body)
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
@@ -48,12 +57,13 @@ let closeTimer = 0
 let initial = true
 
 function store() {
-  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), level:level.value, view:view.value, size:size.value, sound:sound.value, svgBackground:svgBackground.value })) } catch {}
+  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, svgBackground:svgBackground.value })) } catch {}
 }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem('inkroom-v1') || '{}')
     clock.restore(s)
+    if(settings.some(item=>item.id===s.setting)) setting.value=s.setting
     sound.value=s.sound===true
     if ([0,1,2].includes(s.level)) level.value=s.level
     svgBackground.value=s.svgBackground!==false
@@ -102,7 +112,9 @@ async function layout() {
   try {
     const next=await paginate(props.body,props.title,props.date,size.value,holder,signal,svgBackground.value)
     const n=next.find(place)
-    const trail=back.value.map(k=>next.find(edition.value!.pages[k]!.place))
+    const trail=back.value.map(entry=>({
+      ...entry, page:next.find(edition.value!.pages[entry.page]!.place)
+    }))
     await scene.setEdition(next,n,level.value)
     signal.throwIfAborted()
     for(const old of Array.from(stage.value.children)) if(old!==holder) old.remove()
@@ -135,6 +147,36 @@ async function quality(n:number) {
   level.value=n
   try { await scene.setEdition(edition.value,page.value,n);store() } catch {fail()}
 }
+function toggleFlight(){
+  if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
+  flying.value=!flying.value
+  panel.value=null
+  hidden.value=false
+  dialog.value?.focus({preventScroll:true})
+  wake()
+}
+async function chooseSetting(id:Setting) {
+  if(!scene || busy.value) return
+  sceneError.value=false
+  if(id===setting.value) { requested.value=undefined; return }
+  requested.value=id
+  try {
+    const source=await loadSetting(id)
+    if(session.signal.aborted || requested.value!==id) return
+    if(flying.value){
+      if(!scene.freeWorld(false))return
+      flying.value=false
+    }
+    if(await scene.changeRoom(source) && !session.signal.aborted) {
+      setting.value=id
+      store()
+    }
+  } catch {
+    if(requested.value===id) sceneError.value=true
+  } finally {
+    if(requested.value===id) requested.value=undefined
+  }
+}
 function changeView(v:CameraView) {
   if(busy.value) return
   view.value=v;scene?.camera(v);panel.value=null
@@ -154,11 +196,19 @@ function turn(dir:number) {
   openPanel(null)
   void scene?.flip(dir)
 }
-function jump(index:number, record=true) {
+function jump(index:number, mode:'direct'|'reference'|'return'='direct', origin=page.value) {
   if(busy.value || !Number.isInteger(index) || index<0 || index>=total.value) return
+  const previous=back.value.at(-1)
+  const reference=mode==='reference' || (mode==='return' && previous?.reference===true)
+  if(mode==='return') back.value.pop()
+  // Both pages of a spread are already readable in the wide layout.
+  if(reference && index>=first.value && index<last.value) return
   openPanel(null)
-  if(page.value!==index && record) back.value.push(page.value)
-  void scene?.jump(index)
+  if(mode!=='return' && origin!==index) {
+    if(reference && previous?.reference && previous.page===index) back.value.pop()
+    else back.value.push({page:origin,reference})
+  }
+  void scene?.jump(index,reference)
 }
 function returnTo(place:Place) {
   if(!props.body.isConnected) return
@@ -186,27 +236,39 @@ function cancel() {
     if(panel.value==='clock') store()
     panel.value=null
     dialog.value?.focus({preventScroll:true})
-  } else if(hidden.value) hidden.value=false
+  } else if(flying.value) toggleFlight()
+  else if(hidden.value) hidden.value=false
   else close()
+}
+function followDetailLink(event: MouseEvent) {
+  if ((event.target as Element).closest('[data-jump],[data-original],[data-ir-expand]')) interact(event)
 }
 function interact(event:MouseEvent) {
   const target=event.target as HTMLElement
   const el=target.closest<HTMLElement>('[data-jump],[data-original]')
-  const large=target.closest<HTMLElement>('[data-detail],img,.katex-display')
+  const disclosure=target.closest<HTMLElement>('[data-ir-expand]')
+  const large=disclosure
+    ? edition.value?.disclosures[Number(disclosure.dataset.irExpand)]
+    : target.closest<HTMLElement>('[data-ir-compare],[data-ir-points]') || target.closest<HTMLElement>('[data-detail],img,.katex-display')
   if(!el && large && detail.value && magnified.value) {
     const copy=large.cloneNode(true) as HTMLElement
     copy.style.removeProperty('zoom')
     copy.style.removeProperty('width')
+    copy.style.removeProperty('max-height')
     copy.querySelectorAll<HTMLElement>('[data-detail]').forEach(n=>n.style.removeProperty('zoom'))
     magnified.value.replaceChildren(copy)
-    detail.value.showModal()
+    if (!detail.value.open) detail.value.showModal()
+    magnified.value.parentElement?.scrollTo(0,0)
     return
   }
   if(!el) return
   event.preventDefault()
+  if (detail.value?.open) detail.value.close()
   const n=edition.value?.anchors.get(el.dataset.jump || '')
-  if(n!==undefined) jump(n)
-  else close({block:Number(el.dataset.original ?? el.closest<HTMLElement>('[data-source]')?.dataset.source ?? 0),offset:0})
+  if(n!==undefined) {
+    const origin=el.closest<HTMLElement>('[data-page]')?.dataset.page
+    jump(n,el.hasAttribute('data-ir-reference') ? 'reference' : 'direct',Number(origin ?? page.value))
+  } else close({block:Number(el.dataset.original ?? el.closest<HTMLElement>('[data-source]')?.dataset.source ?? 0),offset:0})
 }
 function keyboard(e:KeyboardEvent) {
   if(detail.value?.open || closing.value || !dialog.value?.open) return
@@ -218,7 +280,7 @@ function keyboard(e:KeyboardEvent) {
   }
   if(e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
   if(e.key==='Tab') hidden.value=false
-  if(panel.value) return
+  if(panel.value || flying.value) return
   if(['ArrowLeft','PageUp','ArrowRight','PageDown'].includes(e.key)){
     e.preventDefault();turn(['ArrowLeft','PageUp'].includes(e.key)?-1:1)
   }
@@ -247,7 +309,14 @@ onMounted(async()=>{
     const animations=word.value?.getAnimations({subtree:true}) || []
     await Promise.allSettled(animations.map(a=>a.finished))
     if(signal.aborted) return
-    const { createScene }=await import('./scene')
+    const [{ createScene },source]=await Promise.all([
+      import('./scene'),
+      loadSetting(setting.value).catch(()=>{
+        setting.value='valley'
+        sceneError.value=true
+        return loadSetting('valley')
+      }),
+    ])
     if(signal.aborted) return
     scene=createScene(canvas.value!,overlay.value!,{
       clock:clock.frame,
@@ -261,8 +330,8 @@ onMounted(async()=>{
         page.value=n; single.value=one
       },
       turn:rustle,failed:fail,
-      blocked:()=>hidden.value || !!panel.value || closing.value,
-    })
+      blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
+    },source)
     scene.time(clock.snapshot().minutes)
     scene.camera(view.value,true)
     await layout()
@@ -283,13 +352,13 @@ onBeforeUnmount(()=>{
 
 <template>
   <dialog ref="dialog" class="inkroom" aria-label="InkRoom 纸上书房" @cancel.prevent="cancel" @keydown.stop @wheel.stop>
-    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
+    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel, 'is-flying':flying }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
       <canvas ref="canvas" aria-hidden="true" @click="hidden=false;openPanel(null)" />
       <div ref="overlay" class="ir-overlay" @click="interact" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
       <dialog ref="detail" class="ir-detail" aria-label="放大查看" @close="magnified?.replaceChildren()" @click.self="detail?.close()">
         <button type="button" @click="detail?.close()">返回书页</button>
-        <div class="ir-zoom"><div ref="magnified" class="ir-block" /></div>
+        <div class="ir-zoom" @click="followDetailLink"><div ref="magnified" class="ir-block" /></div>
       </dialog>
       <div v-if="!ready || closing" class="ir-intro" role="status">
         <div ref="word" class="ir-word" aria-label="InkRoom">
@@ -324,6 +393,16 @@ onBeforeUnmount(()=>{
           </div>
         </section>
         <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
+          <div class="ir-options ir-settings" role="group" aria-label="场景">
+            <span>场景</span>
+            <button v-for="item in settings" :key="item.id" :aria-pressed="setting===item.id"
+              :aria-busy="requested===item.id" :disabled="busy" @click="chooseSetting(item.id)">{{ item.name }}</button>
+          </div>
+          <small v-if="sceneError" role="status">场景加载失败，请重新选择。</small>
+          <div v-if="setting==='bay'" class="ir-options ir-setting">
+            <span>自由世界</span>
+            <button role="switch" aria-label="自由世界" :aria-checked="flying" :disabled="busy || !!requested" @click="toggleFlight"><span /></button>
+          </div>
           <div class="ir-options ir-size">
             <label for="ir-size">字体大小</label>
             <button aria-label="减小字号" :disabled="size<=minSize || busy" @click="changeSize(size-1)">A−</button>
@@ -351,8 +430,15 @@ onBeforeUnmount(()=>{
           <button v-for="(chapter,i) in edition?.chapters" :key="i" @click="jump(chapter.page)"><span>{{ chapter.text }}</span><small>{{ chapter.page+1 }}</small></button>
         </section>
       </Transition>
-      <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
-        <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back.pop()!,false)">↩</button>
+      <div v-if="ready && flying" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass ir-flight">
+        <span class="ir-flight-guide">拖动环视 · WASD 移动 · Q 降 E 升 · Shift 加速</span>
+        <button v-for="move in flightButtons" :key="move.code" class="ir-flight-hold"
+          @pointerdown="scene?.flyButton($event,move.code)" @lostpointercapture="scene?.flyButton($event,move.code)">{{ move.label }}</button>
+        <i />
+        <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
+      </div>
+      <div v-else-if="ready" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
+        <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
         <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
         <button class="ir-count" aria-label="目录与跳页" aria-live="polite" :disabled="busy" @click="openPanel('index')">{{ first+1 }}{{ last>first+1?'–'+last:'' }} / {{ total }}</button>
         <button aria-label="下一页" :disabled="last>=total || busy" @click="turn(1)">›</button>

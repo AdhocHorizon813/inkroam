@@ -1,8 +1,9 @@
+import { continueInsert, fitPlot, markBoundaries } from './continuations'
 import { readingLine } from '~/utils/page-scroll'
 import { getFontEmbedCSS } from 'html-to-image'
 import { paintPage } from './texture'
 import { illustrationBackground } from './illustrations'
-import { diagramImage, prepareInsert } from './inserts'
+import { diagramImage, prepareInsert, prepareDisclosures } from './inserts'
 
 export const WIDTH = 460, HEIGHT = 650
 export type Place = { block: number; offset: number }
@@ -31,21 +32,25 @@ function sourceBlocks(body: HTMLElement) {
 
 // Keep the live article intact. In particular, never start a second nested
 // WebGL context, iframe or media player just to measure a page.
-function printBlock(source: HTMLElement, index: number) {
+function printBlock(source: HTMLElement, index: number, disclosures: HTMLElement[]) {
   const wrapper = el('div', 'ir-block')
   wrapper.dataset.source = String(index)
   const code = source.matches('.article-code') ? source.querySelector('pre') : null
   const copy = source.matches('canvas,iframe,object,audio,video,embed')
     ? el('p', '', source.title || '嵌入内容') : (code || source).cloneNode(true) as HTMLElement
-  const interactive = !code && (source.matches('.page-embed,.article-diagram,.interactive-lab,details,canvas,iframe,object,audio,video,embed')
+  const interactive = !code && (source.matches('.pdf-viewer,.page-embed,.article-diagram,.interactive-lab,details,canvas,iframe,object,audio,video,embed')
     || source.querySelector('iframe,object,canvas,button,input,details,video,audio'))
-  if(copy.matches('details:not([open])')) copy.replaceChildren(copy.querySelector('summary') || '展开内容')
   prepareInsert(copy)
+  if (!copy.matches('p,blockquote,ul,ol,h1,h2,h3,h4')) markBoundaries(copy)
   copy.querySelectorAll('svg[aria-hidden=true]:not(.katex svg),.article-code-toolbar').forEach(n=>n.remove())
   if (copy.matches('pre')) copy.removeAttribute('style')
   for (const a of copy.querySelectorAll('a[href]')) {
     if (a instanceof HTMLAnchorElement && a.hash && a.pathname === location.pathname && a.origin === location.origin) {
       try { a.dataset.jump = decodeURIComponent(a.hash.slice(1)) } catch { a.dataset.jump = a.hash.slice(1) }
+      if (a.matches('[data-footnote-ref],[data-footnote-backref],.footnote-backref,.data-footnote-backref,sup a')) {
+        a.dataset.irReference = ''
+        if (!a.textContent?.trim() && !a.querySelector('svg:not([aria-hidden=true])')) a.textContent = '↩'
+      }
     } else if (!a.closest('svg')) (a as HTMLElement).dataset.original = String(index)
     a.removeAttribute('href')
     if (!a.closest('svg')) { a.setAttribute('role','link'); a.setAttribute('data-book-link','') }
@@ -56,7 +61,6 @@ function printBlock(source: HTMLElement, index: number) {
   }
   copy.querySelectorAll('script,style,link,embed,source,template,button,select,textarea,object,iframe,video,audio,canvas,[hidden],.article-code-actions,.glass-range__thumb,.page-embed__stage,.article-diagram__panel,.article-code-header,.visually-hidden')
     .forEach(n => n.remove())
-  copy.querySelectorAll('details:not([open])').forEach(n => n.replaceChildren(n.querySelector('summary') || '展开内容'))
   copy.querySelectorAll('img').forEach(img => {
     img.loading = 'eager'
     img.removeAttribute('srcset')
@@ -80,7 +84,13 @@ function printBlock(source: HTMLElement, index: number) {
   }
   for(const img of copy.querySelectorAll('img')) img.dataset.detail=''
   for(const svg of copy.querySelectorAll('svg[role=img]')) svg.setAttribute('data-detail','')
+  for (const pair of copy.querySelectorAll<HTMLElement>('[data-ir-compare]')) {
+    pair.style.setProperty('--split', pair.dataset.irCompare!)
+    if (pair.dataset.ratio) pair.style.setProperty('--ratio', pair.dataset.ratio)
+    if (pair.dataset.align) pair.style.setProperty('--align', pair.dataset.align)
+  }
   wrapper.append(copy)
+  prepareDisclosures(wrapper, disclosures)
   if (interactive || (!copy.textContent?.trim() && !copy.querySelector('img,svg'))) {
     const link = el('button', 'ir-original', '回原文查看 ↗')
     link.dataset.original = String(index)
@@ -129,13 +139,13 @@ export function originOf(body: HTMLElement): Place {
 export function locate(body: HTMLElement, place: Place) {
   const block = sourceBlocks(body)[place.block]
   if (!block) return body.closest('main')?.querySelector('h1') || body
-  return place.offset ? caret(block, place.offset) || block : block
+  return place.offset && block.matches('p,pre,blockquote,ul,ol') ? caret(block, place.offset) || block : block
 }
 
 // Use the browser's actual line boxes. Keep each KaTeX expression intact.
 function splitBlock(block: HTMLElement, space: number) {
   const p = block.firstElementChild
-  if (!p?.matches('p,pre,blockquote,ul,ol') || space < 56) return
+  if (!p?.matches('p,pre,blockquote,ul,ol') || space < 56 || p.querySelector('[data-ir-break]')) return
   const top = block.getBoundingClientRect().top
   const css=getComputedStyle(block)
   const limit=space-parseFloat(css.paddingBottom)-parseFloat(css.lineHeight)*.18
@@ -190,7 +200,8 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
   tree.style.fontSize = size + 'px'
   const probe = el('div', 'ir-flow')
   tree.append(probe)
-  const blocks = originals.map(printBlock)
+  const disclosures: HTMLElement[] = []
+  const blocks = originals.map((source, index) => printBlock(source, index, disclosures))
   for (const [index,source] of originals.entries()) {
     if (!source.matches('.article-diagram')) continue
     const code=source.querySelector('.article-diagram__panel code')?.textContent
@@ -249,8 +260,10 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
       const heading = part.firstElementChild?.matches('h1,h2,h3,h4')
       flow.append(part)
       const y = part.getBoundingClientRect().top - flow.getBoundingClientRect().top
-      const height = part.getBoundingClientRect().height
       const room = capacity - y
+      const measured = part.getBoundingClientRect().height
+      const height = measured > capacity && flow.children.length === 1
+        ? fitPlot(part, capacity, measured) : measured
       if (height + (heading ? size * 3.6 : 0) > room + .5) {
         const split = height > room && (height > capacity || height - room > size * 1.8)
           ? splitBlock(part, room) : undefined
@@ -260,24 +273,36 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
           flow = add({ block, offset })
           continue
         }
-        if (flow.children.length > 1) {
+        // Use the previous page's remaining space for a full unit when
+        // the insert would need multiple pages even on a fresh sheet.
+        const partial = height > capacity && room >= capacity / 2 && flow.children.length > 1
+          ? continueInsert(part, room) : undefined
+        if (!partial && flow.children.length > 1) {
           part.remove()
           flow = add({ block, offset })
           continue
         }
-        if (height > capacity) {
+        const next = partial || (height > capacity ? continueInsert(part, capacity) : undefined)
+        const used = next ? part.getBoundingClientRect().height : height
+        if (used > room) {
           // Keep the layout width fixed while zooming. Otherwise SVGs and
           // fluid images expand to fill the column and push the caption out.
           part.style.width = columnWidth + 'px'
           part.style.marginInline = 'auto'
-          let zoom = (capacity - 4) / height
+          let zoom = (room - 4) / used
           for(let attempt=0;attempt<3;attempt++) {
             part.style.zoom = String(zoom)
             const measured=part.getBoundingClientRect().height
-            if(measured<=capacity) break
-            zoom *= (capacity-5)/measured
+            if(measured<=room) break
+            zoom *= (room-5)/measured
           }
           part.dataset.detail = ''
+        }
+        if (next) {
+          offset += next.count
+          part = next.rest
+          flow = add({ block, offset })
+          continue
         }
       }
       if (heading) chapters.push({ text: originals[block]?.innerText || title, page: pages.length - 1 })
@@ -293,7 +318,7 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
   const background = illustrationBackground(stage, signal)
   await background(svgBackground)
   return {
-    pages, chapters, anchors, background,
+    pages, chapters, anchors, background, disclosures,
     find(place: Place) {
       let index = 0
       for (const page of pages) {

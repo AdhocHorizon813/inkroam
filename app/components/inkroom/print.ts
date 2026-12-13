@@ -35,10 +35,9 @@ export function printSpread(overlay: HTMLElement, camera: PerspectiveCamera, boo
 }
 
 export function turnPrint(overlay: HTMLElement, camera: PerspectiveCamera, book: Book,
-  edition: Edition, width: number, height: number, spread: number, dir: number) {
-  const indices = dir>0 ? [spread, spread+3] : [spread-2, spread+1]
-  const resting = printSpread(overlay,camera,book,edition,width,height,indices,true)
-  const faces = [print(edition,spread+dir),print(edition,dir>0 ? spread+2 : spread)]
+  edition: Edition, width: number, height: number, pages: ReturnType<Book['open']>, dir: number) {
+  const resting = printSpread(overlay,camera,book,edition,width,height,[pages.left,pages.right],true)
+  const faces = [print(edition,pages.front),print(edition,pages.back)]
   const point = new Vector3()
   const sheet = book.sheet
   let active: HTMLElement | undefined

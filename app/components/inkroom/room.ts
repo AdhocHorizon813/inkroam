@@ -2,8 +2,15 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { daylight, landscape, paint, random, timber } from './landscape'
 
-export function room(scene: T.Scene) {
-  const view = landscape(scene)
+export type CityModule = typeof import('./city')
+
+interface WindowView {
+  move(seconds:number):void
+  relight(light:ReturnType<typeof daylight>, minutes:number):void
+  quality?(level:number):void
+}
+
+export function room(scene:T.Group, urban?:CityModule) {
   const r = random(2308)
   const grain = timber()
   const wood = new T.MeshStandardMaterial({ map: grain, roughness: .72 })
@@ -28,25 +35,30 @@ export function room(scene: T.Scene) {
     const path = new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(x,y,z)))
     return mesh(new T.TubeGeometry(path,30,radius,9,false),mat,0,0,0)
   }
-  // Desk, plaster reveal and recessed sash. The mullions cast real shadows.
-  box(0,-.125,-.12,9,.25,4.64,wood,.045)
-  box(-1.1,.25,-2.48,5.92,.16,.62,wood,.025)
-  box(0,-1.96,-2.65,18,4.4,.36,cream)
-  box(-6,2.4,-2.65,4,4.8,.36,cream)
-  box(5.89,2.4,-2.65,8.2,4.8,.36,cream)
-  box(0,5.34,-2.65,18,2.4,.36,cream)
-  for (let i=0;i<=3;i++) {
-    const x = -4+i*1.93
-    box(x,2.24,-2.56,.112,4.05,.21,trim,.012)
-    box(x-.03,2.24,-2.442,.034,4.05,.025,wood)
+  const aperture=urban?.opening
+  const view:WindowView = urban ? urban.city(scene,wood,box) : landscape(scene)
+  if (!urban) {
+    // Desk, plaster reveal and recessed sash. The mullions cast real shadows.
+    box(0,-.125,-.12,9,.25,4.64,wood,.045)
+    box(-1.1,.25,-2.48,5.92,.16,.62,wood,.025)
+    box(0,-1.96,-2.65,18,4.4,.36,cream)
+    box(-6,2.4,-2.65,4,4.8,.36,cream)
+    box(5.89,2.4,-2.65,8.2,4.8,.36,cream)
+    box(0,5.34,-2.65,18,2.4,.36,cream)
+    for (let i=0;i<=3;i++) {
+      const x = -4+i*1.93
+      box(x,2.24,-2.56,.112,4.05,.21,trim,.012)
+      box(x-.03,2.24,-2.442,.034,4.05,.025,wood)
+    }
+    for (const y of [.38,1.65,3.94]) box(-1.1,y,-2.54,5.8,.086,.18,trim,.012)
+    box(-1.1,4.1,-2.3,6.13,.15,.28,wood,.018)
   }
-  for (const y of [.38,1.65,3.94]) box(-1.1,y,-2.54,5.8,.086,.18,trim,.012)
-  box(-1.1,4.1,-2.3,6.13,.15,.28,wood,.018)
 
   const cloth = new T.MeshStandardMaterial({ color:0xfff5dc, emissive:0xffdfbb, emissiveIntensity:.16, transparent:true, opacity:.73, side:T.DoubleSide, roughness:1 })
   const curtains = [-1,1].map(side => {
     const geo = new T.PlaneGeometry(1,1,40,26)
-    const curtain = mesh(geo,cloth,side<0?-3.85:1.7,4,-2.14)
+    const curtain = mesh(geo,cloth,aperture ? (side<0?aperture.left+.07:aperture.right-.08) : (side<0?-3.85:1.7),
+      aperture ? aperture.top-.08 : 4, aperture ? aperture.z+.27 : -2.14)
     curtain.castShadow = false
     curtain.renderOrder = 1
     return { geo, side }
@@ -55,18 +67,29 @@ export function room(scene: T.Scene) {
   // Small bookcase. Group repeated cloth bindings by color.
   const bindings = [0x635453,0x3e5d58,0x884134,0x8e6035,0xa09577,0x465068,0x543232]
     .map(color=>new T.MeshStandardMaterial({ color }))
-  box(3.44,1.84,-2.26,2.76,4.8,.15,trim)
-  for(const x of [2.05,4.79]) box(x,1.91,-1.98,.13,4.85,.76,wood,.016)
+  const shelf=new T.Group()
+  scene.add(shelf)
+  if(aperture) shelf.position.set(.82,0,aperture.z+2.65)
+  box(3.44,1.84,-2.26,2.76,urban?5.65:4.8,.15,trim,0,shelf)
+  for(const x of [2.05,4.79]) box(x,1.91,-1.98,.13,4.85,.76,wood,.016,shelf)
   for(let row=0;row<4;row++) {
     const y = .24 + row*1.04
-    box(3.4,y,-1.98,2.76,.095,.8,wood,.014)
+    box(3.4,y,-1.98,2.76,.095,.8,wood,.014,shelf)
     for(let x=2.14;x<4.58;) {
       const w=.1+r()*.16, h=.54+r()*.39, z=-1.78+r()*.09
-      box(x+w/2,y+.05+h/2,z,w,h,.48,bindings[Math.floor(r()*7)]!,.018)
-      if(r()>.38) for(const f of [.15,.77,.82]) box(x+w/2,y+.05+f*h,z+.242,w*.88,.012,.004,brass)
+      box(x+w/2,y+.05+h/2,z,w,h,.48,bindings[Math.floor(r()*7)]!,.018,shelf)
+      if(r()>.38) for(const f of [.15,.77,.82]) box(x+w/2,y+.05+f*h,z+.242,w*.88,.012,.004,brass,0,shelf)
       x+=w+.012
     }
   }
+  if(aperture) {
+    box(3.4,-.66,-1.98,2.87,1.78,.8,wood,.018,shelf)
+    for (const side of [-1,1]) {
+      box(3.4+side*.697,-.65,-1.56,1.36,1.62,.045,wood,.014,shelf)
+      box(3.4+side*.12,-.35,-1.51,.04,.34,.07,brass,.012,shelf)
+    }
+  }
+
   // Piles of volumes, each with a paper block, covers and a rounded spine.
   for(let i=0;i<3;i++) {
     const group = new T.Group()
@@ -115,19 +138,22 @@ export function room(scene: T.Scene) {
 
 
 
-  // Potted vines on the sill.
-  const pot = new T.MeshStandardMaterial({color:0xb65337})
-  round(-1.2,.526,-2.16,.212,.158,.38,pot)
-  round(-1.2,.7,-2.16,.239,.239,.079,pot)
-  const leaves = [0x57793e,0x9bab42,0x476045,0x728d41].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide}))
-  for(let j=0;j<11;j++) {
-    const x=-1.2+(r()-.5)*1.17, y=.68+r()*.68, z=-2.1+r()*.45
-    arc([[-1.2,.69,-2.16],[(x-1.2)/2,y+.14,z-.1],[x,y,z]],.009,leaves[0]!)
-    for(const side of [-1,1]){
-      const leaf=mesh(new T.SphereGeometry(1,10,7),leaves[j%4]!,x+side*.07,y,z)
-      leaf.scale.set(.144,.025,.072); leaf.rotation.set(r(),.4,side*(r()-.64))
+  if (!urban) {
+    // Potted vines on the sill.
+    const pot = new T.MeshStandardMaterial({color:0xb65337})
+    round(-1.2,.526,-2.16,.212,.158,.38,pot)
+    round(-1.2,.7,-2.16,.239,.239,.079,pot)
+    const leaves = [0x57793e,0x9bab42,0x476045,0x728d41].map(color=>new T.MeshStandardMaterial({color,side:T.DoubleSide}))
+    for(let j=0;j<11;j++) {
+      const x=-1.2+(r()-.5)*1.17, y=.68+r()*.68, z=-2.1+r()*.45
+      arc([[-1.2,.69,-2.16],[(x-1.2)/2,y+.14,z-.1],[x,y,z]],.009,leaves[0]!)
+      for(const side of [-1,1]){
+        const leaf=mesh(new T.SphereGeometry(1,10,7),leaves[j%4]!,x+side*.07,y,z)
+        leaf.scale.set(.144,.025,.072); leaf.rotation.set(r(),.4,side*(r()-.64))
+      }
     }
   }
+
   // Reading lamp with articulated brass arm, dark enamel shade and diffuser.
   round(2.27,.065,-.89,.365,.423,.126,dark)
   round(2.27,.146,-.89,.155,.21,.068,brass)
@@ -137,6 +163,19 @@ export function room(scene: T.Scene) {
   round(1.47,1.346,-.53,.506,.509,.027,brass)
   const lampFace = new T.MeshBasicMaterial({color:0xfff3bf})
   round(1.47,1.324,-.53,.487,.477,.017,lampFace).castShadow = false
+  const glow=urban ? new T.Sprite(new T.SpriteMaterial({
+    color:0xffad52, blending:T.AdditiveBlending, depthWrite:false,
+    map:paint(96,96,c=>{
+      const g=c.createRadialGradient(48,48,0,48,48,48)
+      g.addColorStop(0,'#fff');g.addColorStop(.46,'#ffffff70');g.addColorStop(1,'#ffffff00')
+      c.fillStyle=g;c.fillRect(0,0,96,96)
+    })
+  })) : null
+  if (glow) {
+    glow.position.set(1.47,1.28,-.44)
+    glow.scale.set(2.16,1.05,1)
+    scene.add(glow)
+  }
   const lamp = new T.SpotLight(0xffd294,0,6,1.02,.8,1.5)
   lamp.position.set(1.47,1.291,-.53)
   lamp.target.position.set(-.12,0,.43)
@@ -146,7 +185,7 @@ export function room(scene: T.Scene) {
   const fill = new T.HemisphereLight(0xfff9ed,0xc4846a,1.8)
   const sun = new T.DirectionalLight()
   sun.castShadow = true
-  Object.assign(sun.shadow.camera,{ left:-5,right:5,top:4,bottom:-4,near:.15,far:30 })
+  Object.assign(sun.shadow.camera,{ left:urban?-6:-5,right:urban?6:5,top:urban?5:4,bottom:urban?-5:-4,near:.15,far:30 })
   sun.shadow.normalBias=.01; sun.shadow.bias=-.00023
   scene.add(fill,sun,sun.target,lamp,lamp.target)
   const seeds = new Float32Array(380*3)
@@ -164,27 +203,39 @@ export function room(scene: T.Scene) {
   // back wall of a shaft. Four sloping sides feather out at the sash.
   const beamMat = new T.ShaderMaterial({
     transparent:true,depthWrite:false,side:T.BackSide,blending:T.AdditiveBlending,
-    uniforms:{ slope:{value:1}, dx:{value:0}, strength:{value:0} },
+    defines:urban ? {CITY:1} : {},
+    uniforms:{
+      opening:{value:aperture ? new T.Vector4(aperture.left,aperture.right,aperture.floor,aperture.top) : new T.Vector4()},
+      bars:{value:aperture ? new T.Vector2(...aperture.bars) : new T.Vector2()},
+      paneZ:{value:aperture?.z ?? -2.5}, slope:{value:1}, dx:{value:0}, strength:{value:0} },
     vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
-    fragmentShader:`varying vec3 wp; uniform float slope,dx,strength;
+    fragmentShader:`varying vec3 wp; uniform float slope,dx,strength,paneZ;
+      uniform vec4 opening;
+      uniform vec2 bars;
       void main(){
         vec3 dir=normalize(wp-cameraPosition);
         float end=length(wp-cameraPosition), start=max(0.,end-6.);
         float glow=0.;
         for(int i=0;i<14;i++){
           vec3 p=cameraPosition+dir*mix(start,end,(float(i)+.5)/14.);
-          float d=p.z+2.5;
+          float d=p.z-paneZ;
           vec2 uv=vec2(p.x+d*dx,p.y+d*slope);
+          #ifdef CITY
+          float k=smoothstep(opening.x,opening.x+.4,uv.x)*(1.-smoothstep(opening.y-.4,opening.y,uv.x));
+          k*=smoothstep(opening.z,opening.z+.2,uv.y)*(1.-smoothstep(opening.w-.3,opening.w,uv.y));
+          k*=smoothstep(0.,.1,min(abs(uv.x-bars.x),abs(uv.x-bars.y)));
+          #else
           float sash=abs(fract((uv.x+4.)/1.93)-.5);
           float k=(1.-smoothstep(.36,.5,sash))*smoothstep(.0,.13,abs(uv.y-1.65));
           k*=smoothstep(.39,.67,uv.y)*(1.-smoothstep(3.45,3.93,uv.y));
           k*=smoothstep(-4.,-3.4,uv.x)*(1.-smoothstep(1.28,1.79,uv.x));
+          #endif
           glow+=k*max(0.,1.-d*.25)*smoothstep(.16,.68,p.y)*smoothstep(0.,.12,d);
         }
         gl_FragColor=vec4(vec3(1.,.81,.55),glow*strength*.005);
       }`,
   })
-  const beam = new T.Mesh(new T.BoxGeometry(9,4.1,4.9),beamMat)
+  const beam = new T.Mesh(new T.BoxGeometry(urban?12:9,4.1,urban?6.8:4.9),beamMat)
   beam.position.set(0,2,-.04)
   scene.add(beam)
   let light = daylight(990)
@@ -196,17 +247,25 @@ export function room(scene: T.Scene) {
       sun.shadow.map?.dispose(); sun.shadow.map=null
       specks.setDrawRange(0,[48,180,380][level]!)
       beamsEnabled=level>0
+      view.quality?.(level)
     },
     time(mins:number) {
       const previous=light
       light=daylight(mins)
-      view.relight(light)
+      if (urban) {
+        // The river-facing window looks west. The sun crosses the open
+        // central pane in the evening, then passes below the far bank.
+        light.dx=T.MathUtils.clamp((mins/60-17.8)*.22-.18,-1.25,.45)
+        light.slope=T.MathUtils.clamp((18.9-mins/60)*.093,.016,1.4)
+      }
+      view.relight(light,mins)
       sun.position.set(light.dx*8,light.slope*8,-8)
       sun.color.copy(light.sun); sun.intensity=light.power
       fill.color.copy(light.ambient)
       fill.intensity=2.05-light.lamp*1.24
-      lamp.intensity=light.lamp*4.9
-      bounce.intensity=light.lamp*.86
+      if (glow) glow.material.opacity=light.lamp*.27
+      lamp.intensity=light.lamp*(urban?3.85:4.9)
+      bounce.intensity=light.lamp*(urban?1.15:.86)
       cloth.emissiveIntensity=.04+.21*(1-light.lamp)
       lampFace.color.set(0xffde94).multiplyScalar(.42+light.lamp*1.3)
       beamMat.uniforms.dx!.value=light.dx
@@ -228,7 +287,7 @@ export function room(scene: T.Scene) {
         for(let i=0;i<attr.count;i++) {
           const u=uv.getX(i),v=1-uv.getY(i)
           const wave=Math.sin(t*.83+u*4-v*2)*.065+Math.sin(t*1.27-v*6)*.03
-          attr.setXYZ(i,-side*u*(.77-.37*Math.sin(v*3.57)+wave*v), -v*(3.52+.033*Math.cos(u*27)+wave*.32),
+          attr.setXYZ(i,-side*u*(.77-.37*Math.sin(v*3.57)+wave*v), -v*((aperture ? aperture.top-aperture.floor-.16 : 3.52)+.033*Math.cos(u*27)+wave*.32),
             .086*Math.sin(u*33+v*.5)+v*(.136+wave))
         }
         attr.needsUpdate=true

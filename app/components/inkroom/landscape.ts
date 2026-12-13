@@ -62,7 +62,7 @@ export function daylight(minutes: number) {
     power: amount(6), lamp: amount(7), slope, dx: T.MathUtils.clamp((t - 15.2) * .32, -1.5, 1.2) }
 }
 
-export function landscape(scene: T.Scene) {
+export function landscape(scene: T.Group) {
   const r = random(290)
   function plane(z: number, map: T.Texture) {
     const layer = new T.Mesh(new T.PlaneGeometry(32, 14), new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }))

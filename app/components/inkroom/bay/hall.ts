@@ -1,0 +1,243 @@
+import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { paint, random, timber } from '../landscape'
+import { oakFloor } from './floor'
+import { lighting } from './lighting'
+import { shadowSize } from './shadows'
+import { waterfront } from './waterfront'
+
+import type { Shore } from './shore'
+export { fly } from './flight'
+export { loadShore } from './shore'
+
+export function hall(group:T.Group,shore:Shore) {
+  const light=lighting(group)
+  const bay=waterfront(group,shore)
+  const floorY=-1.55, ceilingY=10.7
+  const height=ceilingY-floorY, middle=(floorY+ceilingY)/2
+  const floor=oakFloor(group,bay.radiance,floorY,ceilingY)
+  const rng=random(8721)
+  const finish=(color:number, roughness=.6, metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness})
+  const ebony=finish(0x29262a,.4)
+  const black=finish(0x161b22,.38,.42)
+  const brass=finish(0xc69053,.33,.62)
+  const leather=finish(0x412923,.53)
+  const walnut=new T.MeshStandardMaterial({map:timber(),color:0x836854,roughness:.58})
+  walnut.bumpMap=walnut.map
+  walnut.bumpScale=.004
+  const paper=finish(0xe1ccaa)
+  const linen=finish(0x224344)
+  const bronze=finish(0x94673d,.44,.5)
+  const enamel=finish(0x153633,.27,.18)
+  const diffuser=new T.MeshBasicMaterial({color:0xffd795})
+  // The tall window and the reading lamp reflected in the metal and glaze.
+  const probe=paint(512,256,c=>{
+    c.fillStyle='#0b101b';c.fillRect(0,0,512,256)
+    c.fillStyle='#adcdee';c.fillRect(57,96,142,56)
+    c.fillStyle='#141924'
+    for(const x of [87,108,148,169])c.fillRect(x,96,2,56)
+    c.fillStyle='#ffce8c';c.fillRect(294,66,46,9)
+    c.fillStyle='#372522';c.fillRect(0,153,512,103)
+  })
+  probe.mapping=T.EquirectangularReflectionMapping
+  const polished=[brass,bronze,black,enamel]
+  for(const mat of polished)mat.envMap=probe
+  group.userData.disposeRoom=()=>probe.dispose()
+  const unit=new T.BoxGeometry()
+  function mesh(geo:T.BufferGeometry, material:T.Material, x:number,y:number,z:number) {
+    const m=new T.Mesh(geo,material)
+    m.position.set(x,y,z)
+    m.castShadow=m.receiveShadow=true
+    group.add(m)
+    return m
+  }
+  function box(x:number,y:number,z:number,w:number,h:number,d:number,mat:T.Material,r=0) {
+    const m=mesh(r ? new RoundedBoxGeometry(w,h,d,2,r) : unit,mat,x,y,z)
+    if(!r) m.scale.set(w,h,d)
+    return m
+  }
+  function lathe(x:number,y:number,z:number,a:number,b:number,h:number,mat:T.Material) {
+    return mesh(new T.CylinderGeometry(a,b,h,40),mat,x,y,z)
+  }
+  function rod(a:number[],b:number[],r:number,mat:T.Material) {
+    const p=new T.Vector3().fromArray(a),q=new T.Vector3().fromArray(b)
+    const m=mesh(new T.CylinderGeometry(r,r,p.distanceTo(q),16),mat,0,0,0)
+    m.position.lerpVectors(p,q,.5)
+    m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),q.sub(p).normalize())
+  }
+
+  // Architecture. Long parallel joints give the centred shot its vanishing point.
+  const ceiling=new T.MeshStandardMaterial({color:0x8d8783,roughness:.62,map:paint(1024,512,c=>{
+    c.fillStyle='#333336';c.fillRect(0,0,1024,512)
+    for(let i=0;i<1024;i++){
+      c.fillStyle=i%32===0?'#18171a':rng()<.5?'#ffffff06':'#00000010'
+      c.fillRect(i,0,1,512)
+    }
+  })})
+  ceiling.map!.wrapS=ceiling.map!.wrapT=T.RepeatWrapping
+  ceiling.map!.repeat.set(2.5,5)
+  const darkness={value:1}
+  const ceilingFill={value:new T.Color()}
+  // Broad bounce from the glazing, strongest on the acoustic panels near the sill.
+  ceiling.onBeforeCompile=shader=>{
+    shader.uniforms.darkness=darkness
+    shader.uniforms.ceilingFill=ceilingFill
+    shader.fragmentShader='uniform float darkness; uniform vec3 ceilingFill;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      vec3 p=(vec4(-vViewPosition,1.)*viewMatrix).xyz+cameraPosition;
+      float wash=exp(-.079*max(p.z+6.5,0.));
+      vec3 reflected=mix(ceilingFill*.19,vec3(.009,.024,.048),darkness);
+      totalEmissiveRadiance+=reflected*(.09+wash)*(.51+diffuseColor.r*31.);
+    `)
+  }
+  box(0,ceilingY+.1,19.5,42,.2,52,ceiling)
+  for(const y of [floorY+.05,ceilingY-.07]){
+    box(0,y,-6.5,42,.14,.29,black)
+    box(0,y+.034,-6.34,42,.014,.025,bronze)
+  }
+  for(const x of [-20.7,-11.4,-7,7,11.4,20.7]){
+    box(x,middle,-6.5,.135,height,.21,black)
+    box(x+.048,middle,-6.39,.012,height,.018,bronze)
+  }
+  const finishInset=finish(0x778797,.25)
+  const volumes:T.Matrix4[]=[],colors:T.Color[]=[]
+  const jackets=[0x462825,0x193642,0x4d3923,0x4d5049,0x364849,0x714a37,0x565264,0x213038]
+  function bind(x:number,y:number,z:number,w:number,h:number,d:number,color:number) {
+    volumes.push(new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z))
+    colors.push(new T.Color(color))
+  }
+  // The reverse view from the river exposes the back wall and the floors below.
+  box(0,middle,45.42,42,height,.16,ceiling)
+  box(0,floorY-3,19.45,42,5.98,52,ebony)
+  for(const side of [-1,1]){
+    box(side*20.98,middle,19.45,.4,height+.2,52,ebony)
+    for(let i=0;i<6;i++){
+      const z=-4.2+i*3.5
+      box(side*20.36,-.85,z,1,1.4,3.46,ebony)
+      box(side*20.4,(ceilingY-.15)/2,z-1.72,.88,ceilingY+.15,.085,black)
+      for(let row=0;row<10;row++){
+        const y=-.15+row*1.07
+        box(side*20.36,y,z,.98,.081,3.48,ebony)
+        for(let j=-1.6;j<1.5;){
+          const h=.57+rng()*.38, d=.08+rng()*.13
+          const x=19.95+rng()*.07
+          bind(side*(x+.3),y+h/2+.04,z+j,.6,h,d,jackets[Math.floor(rng()*jackets.length)]!)
+          if(rng()>.28) bind(side*x,y+h*.75,z+j,.015,.035,d*.8,0xb1986c)
+          j+=d+.014
+        }
+      }
+      for(const x of [11,17]) {
+        lathe(side*x,ceilingY-.012,z,.174,.174,.025,black)
+        lathe(side*x,ceilingY-.032,z,.11,.11,.015,finishInset)
+      }
+    }
+  }
+  const shelves=new T.InstancedMesh(unit,new T.MeshStandardMaterial({roughness:.76}),volumes.length)
+  volumes.forEach((v,i)=>{shelves.setMatrixAt(i,v);shelves.setColorAt(i,colors[i]!)})
+  group.add(shelves)
+
+  // Desk, tapered legs, drawers and a curved leather chair.
+  box(0,-.088,0,6.4,.176,3.78,walnut,.027)
+  box(0,-.19,0,6.28,.03,3.68,bronze,.006)
+  box(0,-.32,0,6.12,.25,3.54,ebony,.025)
+  for(const side of [-1,1]) {
+    for(const z of [-1.6,1.6]){
+      const x=side*2.86
+      lathe(x,-.99,z,.118,.074,1.12,ebony)
+      lathe(x,-1.495,z,.078,.074,.11,brass)
+    }
+    box(side*1.84,-.34,1.79,2.17,.22,.07,walnut,.01)
+    box(side*1.84,-.33,1.85,.43,.038,.048,brass,.01)
+    for(const z of [2.07,2.92]) rod([side*.63,-1.55,z],[side*.53,-.62,z===2.07?2.17:2.83],.043,black)
+    rod([side*.53,-.69,2.83],[side*.55,.51,3.08],.055,walnut)
+    rod([side*.54,-.67,2.18],[side*.54,-.25,2.16],.034,black)
+    box(side*.54,-.245,2.56,.115,.088,.99,walnut,.032)
+  }
+  box(0,-.685,2.51,1.18,.15,.96,leather,.072)
+  const back=new RoundedBoxGeometry(1.26,.88,.165,5,.078)
+  const attr=back.getAttribute('position')
+  for(let i=0;i<attr.count;i++){
+    const x=attr.getX(i),y=attr.getY(i)
+    attr.setZ(i,attr.getZ(i)-x*x*.44+.17*y)
+    attr.setX(i,x*(1+.15*y))
+  }
+  back.computeVertexNormals()
+  mesh(back,leather,0,.095,3.06)
+  for(let i=0;i<3;i++){
+    const cover=[linen,leather,black][i]!
+    const x=-2.28+i*.055,y=.112+i*.22
+    box(x,y,-.72,1.08,.18,.82,paper,.016)
+    for(const v of [-1,1])box(x,y+v*.098,-.72,1.12,.025,.85,cover,.01)
+    box(x,y,-.295,1.12,.21,.055,cover,.024)
+    for(const v of [-1,1])box(x+v*.423,y,-.264,.018,.162,.008,brass)
+  }
+  const ceramic=finish(0x57706c,.23)
+  ceramic.envMap=probe
+  polished.push(ceramic)
+  lathe(-1.97,.03,.54,.39,.34,.052,ceramic)
+  lathe(-1.97,.22,.54,.245,.177,.355,ceramic)
+  lathe(-1.97,.401,.54,.235,.235,.005,finish(0x301608,.15))
+  mesh(new T.TorusGeometry(.242,.012,10,44),brass,-1.97,.4,.54).rotation.x=Math.PI/2
+  mesh(new T.TorusGeometry(.114,.024,12,32),ceramic,-2.204,.24,.54)
+  rod([1.59,.034,.28],[1.82,.034,1.29],.033,black)
+  rod([1.58,.034,.23],[1.61,.034,.36],.034,brass)
+  lathe(2.26,.07,-.76,.346,.397,.133,enamel)
+  lathe(2.26,.145,-.76,.16,.26,.05,brass)
+  rod([2.26,.16,-.76],[2.63,1.13,-.92],.049,black)
+  rod([2.63,1.13,-.92],[1.62,1.72,-.65],.046,brass)
+  rod([1.62,1.72,-.65],[1.55,1.55,-.57],.068,black)
+  for(const [x,y,z] of [[2.63,1.13,-.92],[1.62,1.72,-.65]] as const)
+    mesh(new T.SphereGeometry(.098,18,10),brass,x,y,z)
+  lathe(1.55,1.423,-.57,.15,.468,.39,enamel)
+  lathe(1.55,1.23,-.57,.47,.47,.029,brass)
+  lathe(1.55,1.206,-.57,.45,.45,.016,diffuser).castShadow=false
+
+  const sun=new T.DirectionalLight()
+  sun.castShadow=true
+  Object.assign(sun.shadow.camera,{left:-14,right:14,top:10,bottom:-10,near:.1,far:57})
+  sun.shadow.bias=-.0003;sun.shadow.normalBias=.014
+  const fill=new T.HemisphereLight(0xabcbee,0x718fbb)
+  const lamp=new T.SpotLight(0xffcd91,3,6,1.14,.94,1.6)
+  lamp.castShadow=true
+  lamp.shadow.camera.near=.04
+  lamp.shadow.bias=-.00035
+  lamp.shadow.normalBias=.003
+  lamp.position.set(1.55,1.15,-.57)
+  lamp.target.position.set(-.4,0,.34)
+  const bounce=new T.PointLight(0xffbd7a,1,4,1.8)
+  bounce.position.set(1.4,.82,.02)
+  shelves.receiveShadow=true
+  const rim=new T.DirectionalLight(0x8ecafc)
+  rim.position.set(-6,3,-13)
+  group.add(rim)
+  group.add(sun,fill,lamp,lamp.target,bounce)
+  return {
+    render:light.render,
+    quality(level:number) {
+      light.quality(level)
+      floor.quality(level)
+      bay.quality(level)
+      shadowSize(sun,[1024,2048,4096][level]!)
+      shadowSize(lamp,[512,1024,2048][level]!)
+    },
+    time(minutes:number) {
+      const {dir,sunColor,power,skyLight,night,lamp:lamplight}=bay.time(minutes)
+      const direct=2.43*power
+      floor.time(night,direct*Math.max(0,dir.y),dir,sunColor,skyLight)
+      ceilingFill.value.copy(skyLight)
+      darkness.value=night
+      for(const mat of polished)mat.envMapIntensity=1.24-.79*night
+      light.night(night)
+      sun.position.copy(dir).multiplyScalar(25)
+      sun.color.copy(sunColor);sun.intensity=direct
+      fill.color.copy(skyLight)
+      fill.intensity=1.63-night*.92
+      rim.intensity=.35*night
+      lamp.intensity=.2+1.85*lamplight
+      bounce.intensity=.22+.44*lamplight
+      return true
+    },
+    move(seconds:number,read:number) {
+      bay.move(seconds,read)
+    },
+  }
+}

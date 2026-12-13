@@ -84,7 +84,7 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
   const cache=new Map<number,T.Texture>()
   const pending=new Map<number,Promise<void>>()
   const total=edition.pages.length
-  let disposed=false, spread=0, turn=0, reading=0, flat=false, corner=1
+  let disposed=false, spread=0, target=0, turn=0, reading=0, flat=false, corner=1
   function texture(index:number) {
     if(disposed || index<0 || index>=total || cache.has(index)) return
     const task=pending.get(index)
@@ -108,18 +108,27 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
       cache.delete(i)
     }
   }
+  // A reference can turn a stack of leaves in one motion. Only its two
+  // outer faces and the two stationary pages are visible.
+  function visiblePages() {
+    const left = Math.min(spread,target)
+    const right = Math.max(spread,target) + 1
+    return { left, right, front:left+1, back:right-1 }
+  }
   function movingPrint(on:boolean) {
-    front.show(on ? cache.get(turn>0?spread+1:spread-1) : undefined)
-    back.show(on ? cache.get(turn>0?spread+2:spread) : undefined)
+    const pages=visiblePages()
+    front.show(on ? cache.get(pages.front) : undefined)
+    back.show(on ? cache.get(pages.back) : undefined)
   }
   function maps() {
-    left.show(flat ? undefined : cache.get(turn<0?spread-2:spread))
-    right.show(flat ? undefined : cache.get(turn>0?spread+3:spread+1))
+    const pages=visiblePages()
+    left.show(flat ? undefined : cache.get(pages.left))
+    right.show(flat ? undefined : cache.get(pages.right))
     front.mesh.visible=back.mesh.visible=!!turn
     movingPrint(!!turn)
   }
   function shape(t=0) {
-    const f=(spread+turn*2*t)/Math.max(1,total-1)
+    const f=T.MathUtils.lerp(spread,target,t)/Math.max(1,total-1)
     const delta=.04*(T.MathUtils.clamp(f,0,1)-.5)
     const a=delta,b=-delta
     for(const [i,m] of piles.entries()){
@@ -136,15 +145,17 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
     book, prepare, shape, trim, movingPrint,
     sheet: front.mesh.geometry.getAttribute('position'),
     set(index:number) {
-      spread=index
+      spread=target=index
       turn=0
       flat=false
       maps();shape()
       trim()
     },
-    open(dir:number,edge:number) {
-      turn=dir;corner=edge;flat=false
+    open(index:number,edge:number) {
+      target=index
+      turn=Math.sign(target-spread);corner=edge;flat=false
       maps();shape(0)
+      return visiblePages()
     },
     view(value:number,hidePrint:boolean) {
       if(reading!==value) { reading=value; shape() }

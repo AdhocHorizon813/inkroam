@@ -61,11 +61,17 @@
 .ir-block [data-ir-insert] :is(dl,dd) { margin:0; }
 .ir-block [data-ir-insert] dl > div { display:grid; grid-template-columns:1fr 2fr; gap:.55em; border-bottom:1px solid #ac937455; padding:.2em 0; }
 .ir-block [data-ir-insert] :is(dt,small) { color:#785336; }
+.ir-block [data-ir-step] { display:block; margin-bottom:.2em; }
+.ir-block pre code > .line[line] { position:relative; display:block; padding-left:3.2em; min-height:1.5em; }
+.ir-block pre code > .line[line]::before {
+  content:attr(line); position:absolute; box-sizing:border-box; left:0; width:2.55em; text-align:right;
+  color:#876b51; border-right:1px solid #a8815459; padding-right:.5em;
+}
 .ir-block [data-ir-insert] pre { padding:.5em; background:#9a713310!important; }
 .ir-block [data-ir-value] { display:inline-block; margin-right:.9em; font-variant-numeric:tabular-nums; }
 .ir-block [data-ir-value] :is(output,[data-export-reveal]) { margin-left:.35em; font-weight:bold; }
 .ir-block [data-ir-pictures] figcaption { text-align:center; }
-.ir-block [data-ir-pictures] img { max-height:190px; }
+.ir-block [data-ir-pictures] img { max-height:178px; }
 .ir-block [data-ir-grayscale] { filter:grayscale(1); }
 .ir-block [data-ir-points] { position:relative; }
 .ir-block [data-ir-points] img { width:100%; }
@@ -94,3 +100,44 @@
 .ir-block .nsga-point.is-muted { opacity:.4; }
 .ir-block :is(.nsga-ring,.nsga-front,.nsga-gap) { fill:none; stroke:currentColor; stroke-width:1.6; }
 .ir-block :is(.nsga-front,.nsga-gap) { stroke-dasharray:5 4; }
+
+.ir-block[data-ir-continued]::before {
+  content:attr(data-ir-continued); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:.55em; color:#895635;
+  font:13px/1.6 Georgia,serif; border-bottom:1px solid #a8815459;
+}
+.ir-block [data-ir-media] { border-block:1px solid #a8815459; padding:.45em 0; }
+.ir-block [data-ir-media]::before { content:attr(data-ir-media); font:13px/1.4 system-ui,sans-serif; color:#985332; letter-spacing:.09em; }
+.ir-block [data-ir-expand] {
+  display:flex; align-items:baseline; justify-content:space-between; gap:.5em; width:100%;
+  appearance:none; padding:.42em 0; border:0; border-block:1px solid #a8815459;
+  color:#895635; background:none; font:inherit; cursor:pointer; text-align:left;
+}
+.ir-block [data-ir-expand] [data-ir-title] { margin:0; }
+.ir-block [data-ir-expand]::after { content:'展开'; font:14px/1.5 system-ui,sans-serif; white-space:nowrap; }
+.ir-block [data-ir-kind="callout"] { padding-inline-start:.8em; border-inline-start:2px solid #ad7045; }
+.ir-block [data-ir-kind="compare"] > div + div { margin-top:.5em; border-top:1px solid #a8815459; padding-top:.5em; }
+.ir-block [data-ir-kind="compare"] > div:nth-child(2) > strong { color:#315d67; }
+.ir-block [data-ir-current] { padding-inline-start:.6em; border-inline-start:2px solid #aa5332; }
+.ir-block [data-ir-kind="timeline"] li + li,.ir-block [data-ir-kind="derivation"] li + li { margin-top:.5em; }
+.ir-block li::marker { font-family:Georgia,serif; color:#985332; }
+.ir-block [data-ir-kind="equation"] figcaption { text-align:right; margin:0; }
+.ir-block [data-ir-kind="quiz"] label { padding:.12em 0; }
+.ir-block [data-ir-kind="quiz"] [role=status] { color:#784128; font-size:.9em; }
+.ir-block [data-ir-kind="code-diff"] section:first-child pre { border-left:2px solid #a85438; }
+.ir-block [data-ir-kind="code-diff"] section:last-child pre { border-left:2px solid #467563; }
+.ir-block [data-ir-compare] { position:relative; display:grid; isolation:isolate; overflow:hidden; }
+.ir-block [data-ir-insert] [data-ir-compare] > figure { grid-area:1/1; margin:0; }
+.ir-block [data-ir-insert] [data-ir-compare] p { margin:0; }
+.ir-block [data-ir-compare] img {
+  width:100%; max-height:330px; aspect-ratio:var(--ratio,auto); object-fit:cover; object-position:var(--align,center);
+}
+.ir-block [data-ir-compare] > figure:first-child { z-index:1; clip-path:inset(0 calc(100% - var(--split)) 0 0); }
+.ir-block [data-ir-compare]::after {
+  content:''; position:absolute; z-index:2; inset:0 auto 0 clamp(0px,calc(var(--split) - 1px),calc(100% - 2px));
+  width:2px; background:#fff8e9; box-shadow:0 0 3px #392a1d;
+}
+.ir-block [data-ir-compare][data-direction="horizontal"] > figure:first-child { clip-path:inset(0 0 calc(100% - var(--split)) 0); }
+.ir-block [data-ir-compare][data-direction="horizontal"]::after {
+  inset:clamp(0px,calc(var(--split) - 1px),calc(100% - 2px)) 0 auto; width:auto; height:2px;
+}
+.ir-block [data-ir-compare] + figcaption { text-align:center; font-variant-numeric:tabular-nums; }

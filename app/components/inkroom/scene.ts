@@ -3,6 +3,8 @@ import { H, W, Z, makeBook } from './book'
 import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
+import type { fly } from './bay/flight'
+import type { SettingSource } from './settings'
 
 export type CameraView = 'room' | 'desk' | 'read'
 type Callbacks = {
@@ -19,7 +21,35 @@ const ease=(x:number)=>x*x*(3-2*x)
 const clamp=(x:number)=>T.MathUtils.clamp(x,0,1)
 const spread=(page:number)=>page-page%2
 
-export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks) {
+function disposeRoom(root:T.Group) {
+  root.removeFromParent()
+  const materials=new Set<T.Material>()
+  const geometry=new Set<T.BufferGeometry>()
+  const textures=new Set<T.Texture>()
+  root.traverse(obj=>{
+    obj.userData.disposeRoom?.()
+    if(obj instanceof T.Mesh || obj instanceof T.Points) {
+      geometry.add(obj.geometry)
+      materials.add(obj.material)
+      if(obj.material.map) textures.add(obj.material.map)
+      if(obj instanceof T.InstancedMesh) obj.dispose()
+    } else if(obj instanceof T.Sprite) {
+      materials.add(obj.material)
+      if(obj.material.map) textures.add(obj.material.map)
+    } else if(obj instanceof T.DirectionalLight || obj instanceof T.SpotLight) obj.shadow.dispose()
+  })
+  for(const resource of [...geometry,...materials,...textures]) resource.dispose()
+}
+
+function buildRoom(source:SettingSource) {
+  const group=new T.Group()
+  try {
+    if(source.id==='bay') return { ...source.module.hall(group,source.shore), fly:source.module.fly, group, id:source.id }
+    return { ...room(group,source.id==='city' ? source.module : undefined), group, id:source.id }
+  } catch(error) { disposeRoom(group); throw error }
+}
+
+export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks, source:SettingSource) {
   const renderer=new T.WebGLRenderer({ canvas, antialias:true, powerPreference:'low-power' })
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFSoftShadowMap
@@ -30,11 +60,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   camera.up.set(0,0,-1)
   const ray=new T.Raycaster()
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  const env=room(scene)
+  let env=buildRoom(source)
+  let minutes=990
+  scene.add(env.group)
   let book: ReturnType<typeof makeBook> | undefined
   let edition:Edition | undefined
   let page=0, w=1, h=1, single=false, quality=1
   let view:CameraView='room'
+  let flight:ReturnType<typeof fly>|undefined
   let frame=0, disposed=false, busy=false, dirty=true
   let elapsed=0, last=0, duration=0, started=0, read=0, fromRead=0
   const target=new T.Vector3(), fromTarget=new T.Vector3(), fromEye=new T.Vector3()
@@ -49,7 +82,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     book?.view(read,false)
   }
   function show() {
-    if(disposed || !book || !edition || view!=='read' || duration || drag || motion) return
+    if(disposed || flight || !book || !edition || view!=='read' || duration || drag || motion) return
     const n=spread(page)
     printSpread(overlay,camera,book,edition,w,h,[0,1].map(i=>single && n+i!==page ? -1 : n+i))
   }
@@ -63,9 +96,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   // Camera coordinates derive from paper size. In reading view the text plane
   // is parallel to the screen, so its four projected corners define the DOM.
   function pose(t:number) {
-    const fov=view==='room'?46:view==='desk'?40:31
-    const k=Math.tan(fov*Math.PI/360)
     const ratio=w/h
+    const narrow=env.id==='city' ? T.MathUtils.smoothstep(1.55-ratio,0,1.12) : 0
+    let fov=view==='room'?46+11*narrow:view==='desk'?40:31
+    const k=Math.tan(fov*Math.PI/360)
     const x=single?(page%2?1:-1)*W/2:0
     const marginY=Math.max(.53,1-128/h)
     const distance=Math.max(H/marginY,(single?W:W*2)/(ratio*.946))/(2*k)
@@ -75,9 +109,31 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     const look=view==='read'?new T.Vector3(x,.15,Z)
       :view==='desk'?new T.Vector3(0,.12,.39)
       :new T.Vector3(-.1,1.015,-.72)
+    if(env.id==='city' && view==='room') {
+      eye.set(-2.08-narrow*1.13,2.14+narrow*.23,6.55+narrow*.85)
+      look.set(-.79-narrow*1.34,.87-narrow*.15,-.7)
+    }
+    if(env.id==='bay' && view==='room') {
+      const portrait=T.MathUtils.smoothstep(1.48-ratio,0,1.08)
+      const depth=38-portrait*26
+      const framedHeight=T.MathUtils.clamp(47/ratio,23.35,28)-portrait*12
+      fov=2*Math.atan(framedHeight/(2*(depth+6.5)))*180/Math.PI
+      eye.set(0,2.35,depth)
+      look.set(0,2.35-portrait*.78,0)
+    }
+    camera.far=env.id==='bay'?1080:env.id==='city'?86:45
+    // A long dolly needs more time close to the desk, where parallax is strongest.
+    if(env.id==='bay' && (fromEye.z>8 || eye.z>8)) {
+      const a=fromEye.z+2, b=eye.z+2
+      if(t>0 && t<1 && Math.abs(a-b)>.01) t=(a*Math.pow(b/a,t)-a)/(b-a)
+    }
     target.lerpVectors(fromTarget,look,t)
     camera.position.lerpVectors(fromEye,eye,t)
+    camera.near=env.id==='bay' ? .03+.69*T.MathUtils.smoothstep(camera.position.z,4,12) : .03
     camera.fov=T.MathUtils.lerp(fromFov,fov,t)
+    // Keep the horizon level with an off-axis eye. Ease back to the
+    // overhead orientation as the camera approaches the book's normal.
+    camera.up.set(env.id==='city' ? (target.x-camera.position.x)/Math.max(1,camera.position.z-target.z) : 0,env.id==='bay'?1:0,-1)
     camera.lookAt(target)
     camera.updateProjectionMatrix(); camera.updateMatrixWorld()
     read=T.MathUtils.lerp(fromRead,view==='read'?1:0,t)
@@ -91,25 +147,51 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     fromTarget.copy(target); fromEye.copy(camera.position)
     fromRead=read; fromFov=camera.fov
     started=performance.now()
-    duration=instant || reduced.matches?0:680
+    duration=instant || reduced.matches?0:env.id==='bay' && (fromEye.z>8 || view==='room')?1550:680
     if(!duration) { pose(1);show() }
     dirty=true
+  }
+  function freeWorld(enabled:boolean){
+    if(disposed || env.id!=='bay' || busy || motion || drag)return false
+    if(enabled && !flight){
+      duration=0
+      hide()
+      read=0
+      book?.view(0,false)
+      flight=env.fly(canvas,camera,cb.blocked)
+      dirty=true
+      renderer.shadowMap.needsUpdate=true
+    }else if(!enabled && flight){
+      flight.destroy()
+      flight=undefined
+      refresh(true)
+    }
+    return true
   }
   function resize() {
     w=canvas.clientWidth;h=canvas.clientHeight
     if(!w || !h) return
     cancelDrag()
-    renderer.setPixelRatio(Math.min(devicePixelRatio,[1,1.45,2][quality]!))
+    const base=Math.min(devicePixelRatio,[1,1.45,2][quality]!)
+    const ratio=env.id==='bay' && quality>0
+      ? Math.max(base,Math.min(quality===2?2:1.35,4608/Math.max(w,h))) : base
+    renderer.setPixelRatio(ratio)
     renderer.setSize(w,h,false)
     camera.aspect=w/h
-    refresh(true)
+    if(flight){
+      camera.updateProjectionMatrix()
+      dirty=true
+    }else refresh(true)
   }
   function tick(now:number) {
     if(disposed) return
     frame=requestAnimationFrame(tick)
     cb.clock(now)
+    const dt=Math.min(100,now-last)/1000
     const resting=!motion && !duration && !drag
-    if(!dirty && resting && (!book || reduced.matches || view==='read' || now-last<1000/[24,36,60][quality]! - 1)) return
+    if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')) || now-last<1000/[24,36,60][quality]! - 1)) return
+    const flying=flight?.update(dt)
+    if(flight && reduced.matches && !dirty && !flying)return
     elapsed+=Math.min(50,now-last)/1000
     last=now; dirty=false
     if(duration) {
@@ -119,7 +201,8 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }
     motion?.(now)
     env.move(reduced.matches ? 0 : elapsed,read)
-    renderer.render(scene,camera)
+    if(env.id==='bay') env.render(renderer,scene,camera,read)
+    else renderer.render(scene,camera)
   }
   function visibility() {
     if(document.hidden) cancelDrag()
@@ -151,6 +234,37 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       warm()
     } catch(e) {fresh.destroy();throw e}
   }
+  async function changeRoom(source:SettingSource) {
+    if(disposed || flight || busy || drag || env.id===source.id) return false
+    lock(true)
+    let next: ReturnType<typeof buildRoom> | undefined
+    try {
+      while(duration && !disposed) await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
+      if(disposed) return false
+      next=buildRoom(source)
+      next.quality(quality)
+      const layers=[canvas,overlay]
+      if(!reduced.matches) {
+        await Promise.allSettled(layers.map(el=>el.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'}).finished))
+      }
+      if(disposed) return false
+      next.time(minutes)
+      next.move(reduced.matches?0:elapsed,read)
+      const previous=env
+      env=next
+      next=undefined
+      scene.add(env.group)
+      disposeRoom(previous.group)
+      resize()
+      if(!reduced.matches) {
+        for(const el of layers) el.animate([{opacity:0},{opacity:1}],{duration:290,easing:'ease-out'})
+      }
+      return true
+    } finally {
+      if(next) disposeRoom(next.group)
+      if(!disposed) lock(false)
+    }
+  }
   function warm() {
     if(!book || disposed) return
     const b=book, n=spread(page)
@@ -169,8 +283,9 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     lock(false)
     warm()
   }
-  async function jump(index:number) {
-    if(!book || busy || !edition || index<0 || index>=edition.pages.length) return
+  async function jump(index:number, reference=false) {
+    if(flight || !book || busy || !edition || index<0 || index>=edition.pages.length) return
+    if(reference && spread(index)!==spread(page)) return turnTo(index)
     const b=book
     lock(true)
     try {
@@ -181,7 +296,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   function destination(dir:number) { return single?page+dir:spread(page)+dir*2 }
   function can(dir:number) {
     const n=destination(dir)
-    return !!book && !!edition && !busy && n>=0 && n<edition.pages.length
+    return !flight && !!book && !!edition && !busy && n>=0 && n<edition.pages.length
   }
   function settle(index:number, t:number, commit:boolean) {
     const start=performance.now()
@@ -199,15 +314,20 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   async function flip(dir:number, pointer?:Drag) {
     if(!can(dir) || !book || duration) return
     const index=destination(dir)
-    if(spread(index)===spread(page)) { await jump(index);return }
+    if(spread(index)===spread(page)) return jump(index)
+    return turnTo(index,pointer)
+  }
+  async function turnTo(index:number, pointer?:Drag) {
+    if(!book) return
+    const dir=Math.sign(index-page)
     const b=book
     lock(true)
     try {
       await b.prepare(spread(index))
       if(disposed || b!==book) return
-      b.open(dir,pointer?.edge ?? 1)
+      const pages=b.open(spread(index),pointer?.edge ?? 1)
       if(view==='read' && edition) {
-        printTurn=turnPrint(overlay,camera,b,edition,w,h,spread(page),dir)
+        printTurn=turnPrint(overlay,camera,b,edition,w,h,pages,dir)
       }
       bend(pointer?.fraction || 0,index)
       if(pointer) {
@@ -218,7 +338,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     } catch {if(!disposed) cb.failed()}
   }
   function down(e:PointerEvent) {
-    if(!book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
+    if(flight || !book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
     const x=e.clientX/w,y=e.clientY/h
     ray.setFromCamera(new T.Vector2(2*x-1,1-2*y),camera)
     const hit=book.hit(ray)
@@ -267,23 +387,20 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   resizeObserver.observe(canvas)
   env.move(0,0);resize();visibility()
   return {
-    setEdition,jump,flip,
-    camera(v:CameraView,instant=false) { if(!drag && !motion) {view=v;refresh(instant)} },
-    time(minutes:number) {
+    setEdition,jump,flip,changeRoom,freeWorld,
+    flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
+    camera(v:CameraView,instant=false) { if(!flight && !drag && !motion) {view=v;refresh(instant)} },
+    time(value:number) {
+      minutes=value
       if(env.time(minutes)) renderer.shadowMap.needsUpdate=true
       dirty=true
     },
     destroy(){
       disposed=true;generation++
+      flight?.destroy()
       cancelAnimationFrame(frame);life.abort();resizeObserver.disconnect()
       book?.destroy();book=undefined;edition=undefined;overlay.replaceChildren()
-      scene.traverse(obj=>{
-        if(obj instanceof T.Mesh || obj instanceof T.Points) {
-          obj.geometry.dispose()
-          obj.material.map?.dispose()
-          obj.material.dispose()
-        } else if(obj instanceof T.DirectionalLight) obj.shadow.dispose()
-      })
+      disposeRoom(env.group)
       renderer.dispose()
       renderer.forceContextLoss()
     },
