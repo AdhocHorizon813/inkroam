@@ -59,16 +59,31 @@ const water={
       if(x<0.)wave.y+=exp(-abs(wake)*3.+x*.22)*sin(wake*11.);
       vec3 n=normalize(vec3(wave.x*.043,1.,wave.y*.034));
       vec2 ripple=vec2(.0028,.018)*wave;
+      ripple+=night*vec2(.0016,.016)*(chop+.58*micro);
       vec3 mirror;
       if(detail>.5){
         vec2 uv=reflected.xy/reflected.w;
-        mirror=texture2D(tDiffuse,clamp(uv+ripple,.001,.999)).rgb;
+        // Integrate a narrow fan of reflected rays. Preserve a bright
+        // centre and spread distant lamps vertically across ripple crests.
+        uv+=ripple;
+        mirror=texture2D(tDiffuse,clamp(uv,.001,.999)).rgb;
+        if(night>.001){
+          vec3 streak=vec3(0.);
+          vec2 slopeUV=vec2(.0008*wave.x,.012+.004*chop.y);
+          for(int i=1;i<=4;i++){
+            vec2 offset=slopeUV*float(i);
+            streak+=texture2D(tDiffuse,clamp(uv+offset,.001,.999)).rgb;
+            streak+=texture2D(tDiffuse,clamp(uv-offset,.001,.999)).rgb;
+          }
+          mirror=mix(mirror,streak*.125,night*.54);
+        }
       }else mirror=baked(ray,ripple);
       float fresnel=.021+.979*pow(1.-clamp(dot(n,-ray),0.,1.),5.);
       float visible=sunlight();
-      vec3 body=mix(vec3(.014,.082,.11)*skyLight,vec3(.001,.008,.017),night)*(.55+.45*visible);
+      vec3 body=mix(vec3(.014,.082,.11)*skyLight,vec3(.007,.014,.048),night)*(.55+.45*visible);
       float sun=pow(clamp(dot(reflect(ray,n),sunDir),0.,1.),710.)*visible;
-      vec3 col=mix(body,mirror*(.86-.29*night),.18+.69*fresnel)+sunLight*sun*1.1;
+      vec3 col=mix(body,mirror*(.86-.08*night),.18+.69*fresnel)+sunLight*sun*1.1;
+      col+=night*vec3(.005,.006,.017)*(.85+.27*wave.y);
       col+=vec3(.14,.29,.32)*exp(-abs(wake)*4.+min(x,0.)*.32)*step(x,0.);
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
@@ -107,9 +122,15 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   part(1.23,.25,.45,.29,0xe5dac5)
   const cabins=part(1.14,.128,.46,.3,0x243441)
   part(1.44,.044,.51,.43,0x717882)
+  for(let i=-3;i<=3;i++)part(.035,.132,.468,.3,0x273246).position.x=i*.15
+  part(.48,.13,.38,.51,0xfaf1d8).position.x=.29
+  part(.51,.085,.39,.53,0x263b4a).position.x=.29
+  part(.59,.035,.43,.59,0xe9ece6).position.x=.29
+  const rail=part(1.68,.024,.55,.182,0xd9c3a4)
   group.add(ferry)
   return (seconds:number,night:number)=>{
     ferry.position.set((seconds*.72+250)%484-242,waterLevel,channelZ)
+    rail.material.emissive.setHex(0xffd08d).multiplyScalar(night*1.9)
     cabins.material.emissive.setHex(0xffb454).multiplyScalar(night*1.6)
   }
 }

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { bayDaylight } from './daylight'
+import type { BayWeather } from './valley-clouds'
 import { hinterland } from './highlands'
 import { bankZ, waterLevel } from './survey'
 import { shadowFragment, shadowVertex, castCoordinates, receiveSun } from './shadows'
@@ -10,15 +10,15 @@ const palette=[0x506175,0x92a1aa,0xe7d4ad,0x273748,0xad3419,
   0x40e9ff,0xdfeeff,0xffbb68,0xff6b19,0xff282c,0xff1961,0x228aff,
   0xa5a49b,0x454a50,0x486247,0x345337,0x476a46,0x587444,
   0xad6a4d,0xdbc2a0,0xae8154,0x338989,0x445167,
-  0xffb467,0xf49c62,0x96ceff,0xffe4c5,0x90bcd4,0xffb262,
+  0xffb467,0xf49c62,0xccddff,0xffe1be,0xa6b0d4,0xffb262,
   0xffce8c,0xb1e5e6,0x67b8fd,0xffc780,0x8bceff,0xffac52]
 
 const emission=[
   0,0,0,0,0, 0,0,0,0,0,
   .53,.48,.81,1.1,1.72,.71,.74, // legacy lamps and markers
   0,0,0,0,0,0, 0,0,0,0,0,
-  .59,.16,.61,.49,.18,1.03,     // apartments, offices, retail
-  .76,.57,.66,1.38,1.05,1.2,    // crowns, arches, deck, piers
+  .93,.24,1.04,.92,.32,1.52,     // apartments, offices, retail
+  .97,.87,.84,1.38,1.05,1.2,    // crowns, arches, deck, piers
 ]
 
 function chamferedBox(){
@@ -31,7 +31,7 @@ function chamferedBox(){
   return new T.ExtrudeGeometry(points,{depth:1,bevelEnabled:false}).translate(0,0,-.5)
 }
 
-export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof bayDaylight>['uniforms']){
+export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
   const { night,horizon,solar,sunDir,sunLight,skyLight }=state
   hinterland(group,state)
   const records=new Int16Array(model)
@@ -87,7 +87,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float h=clamp((world.y-(${waterLevel}))*.15,0.,1.);
         float haze=smoothstep(139.,355.,length(cameraPosition-world));
-        vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.004,.063,.205),night);
+        vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.029,.044,.122),night);
         vec3 diffuse=(albedo*(.18+.31*h)*skyLight+(.017+.24*glass)*sky)*(1.-night*.82);
         diffuse+=sunLight*sun*(albedo*2.3+reflection*(1.-.92*abs(normalDir.y)));
         int id=int(fixture.x+.5);
@@ -104,6 +104,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof
           vec3 reflected=mix(horizon,sky,.27+.62*rise);
           diffuse=pane*(.28+.55*sun)*skyLight*(1.-.69*night)
             +reflected*(.024+.20*rise*rise)*(.34+.66*facing)*(1.-night)
+            +night*vec3(.009,.009,.022)*(.33+.67*rise)*(.40+.60*facing)
             +sunLight*reflection*.61;
         }
         vec3 color=diffuse;
@@ -113,21 +114,27 @@ export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof
             // Offices empty earlier than apartments. Use the solar hour
             // angle so midnight wraps smoothly and pausing freezes the city.
             float late=1.-smoothstep(.08,.78,solar.x);
-            float occupied=id>=30 ? .78-.60*late : .91-.46*late;
-            gate=smoothstep(.06+.34*variation,.55+.36*variation,night)
+            float occupied=id>=30 ? .95-.66*late : .98-.46*late;
+            gate=smoothstep(.04+.19*variation,.43+.32*variation,night)
               *(1.-smoothstep(occupied-.09,occupied+.09,variation));
             light*=.49+.94*fract(variation*9.41);
+          }else if(id==12){
+            // Lamps along the promenade. Adjacent stretches share a colour.
+            gate=smoothstep(.025,.52,night);
+            float pier=smoothstep(.22,.94,cos(world.x*.36));
+            light=2.2+2.9*pier;
           }else if(id>=37){
             gate=smoothstep(.055,.68,night);
           }else if(id==33){
             gate=smoothstep(.03,.54,night);
           }
           vec3 lamp=mix(vec3(dot(albedo,vec3(.2126,.7152,.0722))),albedo,.84);
+          if(id==12)lamp=mix(vec3(1.,.56,.22),vec3(.84,.88,1.),.5+.5*sin(world.x*.18));
           color=mix(diffuse,lamp*light,gate);
         }
         float ground=exp(-max(0.,world.y-(${waterLevel}))*.78);
-        vec3 quay=mix(vec3(1.,.28,.048),vec3(.035,.39,1.),smoothstep(-8.,6.,world.x));
-        color+=night*ground*quay*.046;
+        vec3 quay=mix(vec3(1.,.46,.18),vec3(.32,.45,1.),.5+.5*sin(world.x*.143));
+        color+=night*ground*quay*(.029+.027*cos(world.x*.78));
         color=mix(color,sky,.003+haze*haze*.245);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
@@ -162,7 +169,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof
   const up=new T.Vector3(0,1,0),scale=new T.Vector3()
   const index=counts.map(()=>0)
   for(let i=0;i<records.length;i+=8){
-    const kind=records[i]!&255,id=records[i]!>>8
+    const kind=records[i]!&255
+    let id=records[i]!>>8
     const j=index[kind]!
     index[kind]=j+1
     origin.fromArray(records,i+1).multiplyScalar(1/256)
@@ -179,7 +187,11 @@ export function district(group:T.Group,model:ArrayBuffer,state:ReturnType<typeof
     }
     const mesh=meshes[kind]!
     if(kind===2){
-      const radius=records[i+7]!/2048
+      // Light the diagonal braces on the taller atriums and the lanterns
+      // already modelled on each quay. Leave structural piers unlit.
+      const brace=id===1 && origin.z>3 && end.z>3 && Math.abs(origin.x-end.x)>.5
+      if(brace && origin.x<0)id=35
+      const radius=records[i+7]!/2048*(id===12 ? 1.48 : 1)
       scale.set(radius,origin.distanceTo(end),radius)
       origin.lerp(end,.5)
       q.setFromUnitVectors(up,end.sub(origin).normalize())

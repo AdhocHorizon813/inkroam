@@ -183,6 +183,26 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       dirty=true
     }else refresh(true)
   }
+  function draw(){
+    if(env.id==='bay') env.render(renderer,scene,camera,read)
+    else renderer.render(scene,camera)
+  }
+  function capture(){
+    if(disposed || !book || busy || motion || drag || renderer.getContext().isContextLost())return
+    // WebGL can discard the back buffer between frames. Read immediately
+    // after drawing, without advancing the camera, time or animation.
+    const printed=read===1 && overlay.childElementCount>0
+    if(printed)book.view(read,false)
+    try {
+      draw()
+      return new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,'image/png'))
+    } finally {
+      if(printed){
+        book.view(read,true)
+        draw()
+      }
+    }
+  }
   function tick(now:number) {
     if(disposed) return
     frame=requestAnimationFrame(tick)
@@ -201,8 +221,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }
     motion?.(now)
     env.move(reduced.matches ? 0 : elapsed,read)
-    if(env.id==='bay') env.render(renderer,scene,camera,read)
-    else renderer.render(scene,camera)
+    draw()
   }
   function visibility() {
     if(document.hidden) cancelDrag()
@@ -387,7 +406,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   resizeObserver.observe(canvas)
   env.move(0,0);resize();visibility()
   return {
-    setEdition,jump,flip,changeRoom,freeWorld,
+    setEdition,jump,flip,changeRoom,freeWorld,capture,
     flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
     camera(v:CameraView,instant=false) { if(!flight && !drag && !motion) {view=v;refresh(instant)} },
     time(value:number) {

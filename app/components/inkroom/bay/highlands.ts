@@ -1,5 +1,6 @@
 import * as T from 'three'
-import type { bayDaylight } from './daylight'
+import { random } from '../landscape'
+import { valleyClouds, type BayWeather } from './valley-clouds'
 import { bankZ, nearZ, shoreline, waterLevel } from './survey'
 
 const { smoothstep, lerp }=T.MathUtils
@@ -47,8 +48,8 @@ function elevation(x:number,inland:number,south:boolean){
 }
 
 const fragmentShader=`
-  uniform vec3 sunDir,sunLight,skyLight,horizon;
-  uniform float night,dusk;
+  ${valleyClouds}
+  uniform vec3 sunDir;
   uniform sampler2D heights;
   uniform vec2 uvScale;
   varying vec3 world,slope;
@@ -88,13 +89,15 @@ const fragmentShader=`
     // Air light builds over distance, with mist settling in the valleys.
     float veil=1.-exp(-max(0.,dist-175.)*.00128);
     float mist=exp(-max(0.,h)*.047)*(.18+.13*dusk)*smoothstep(145.,370.,dist);
-    vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.004,.012,.032),night);
+    vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
     vec3 col=mix(foliage,air,clamp(veil+mist,0.,.94));
-    gl_FragColor=vec4(col,1.);
+    float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
+    vec4 cloud=mountainAir((world-cameraPosition)/dist,dist,air,jitter,false);
+    gl_FragColor=vec4(col*cloud.a+cloud.rgb,1.);
     #include <colorspace_fragment>
   }`
 
-export function hinterland(group:T.Group,state:ReturnType<typeof bayDaylight>['uniforms']){
+export function hinterland(group:T.Group,state:BayWeather){
   for(const side of [-1,1]){
     const south=side<0
     const cols=south?960:410,rows=south?376:188
@@ -109,6 +112,7 @@ export function hinterland(group:T.Group,state:ReturnType<typeof bayDaylight>['u
       data[i]=Math.round(255*Math.min(h/112,1))
     }
     grid.computeVertexNormals()
+    if(south)hillsideLights(group,state,grid,cols)
     const heights=new T.DataTexture(data,cols+1,rows+1,T.RedFormat)
     heights.minFilter=heights.magFilter=T.LinearFilter
     heights.needsUpdate=true
@@ -134,4 +138,74 @@ export function hinterland(group:T.Group,state:ReturnType<typeof bayDaylight>['u
     mesh.userData.disposeRoom=()=>heights.dispose()
     group.add(mesh)
   }
+}
+
+// Each broken run follows a road cut into the front of a spur. Interpolate
+// the two actual triangles of the grid, including the fine relief at crests.
+function hillsideLights(group:T.Group,state:BayWeather,grid:T.PlaneGeometry,cols:number){
+  const p=grid.getAttribute('position')
+  const normal=grid.getAttribute('normal')
+  const rng=random(7106)
+  const points:number[]=[],lamps:number[]=[]
+  const pitch=cols+1
+  for(const row of [88,103,119,137,150,166,198,214,230]){
+    for(let x=-468;x<468;x+=9+42*rng()){
+      const length=5+24*rng()
+      const phase=rng()*6.28
+      for(let u=0;u<length;u+=1.1+2.3*rng()){
+        const col=cols*(.5-(x+u)/1840)
+        const v=row+4*Math.sin(x*.035+phase+u*.084)+.65*noise(x*.2,u*.16)
+        const i=Math.floor(v)*pitch+Math.floor(col)
+        const a=col%1,b=v%1
+        const upper=a+b<1
+        const k=upper ? i : i+pitch+1
+        if(normal.getY(k)<.66 || normal.getZ(k)<-.025 || p.getY(k)<6)continue
+        const y=p.getY(k)*Math.abs(1-a-b)+p.getY(i+1)*(upper?a:1-b)+p.getY(i+pitch)*(upper?b:1-a)
+        const levels=rng()<.16?3:1
+        const warm=rng()
+        for(let level=0;level<levels;level++){
+          points.push(x+u,y+.48+.57*level,bankZ-v*870/grid.parameters.heightSegments)
+          lamps.push(.32+.73*rng(),warm,.14+.51*rng())
+        }
+      }
+    }
+  }
+  const geometry=new T.BufferGeometry()
+  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
+  geometry.setAttribute('lamp',new T.Float32BufferAttribute(lamps,3))
+  const screen={value:655}
+  const lights=new T.Points(geometry,new T.ShaderMaterial({
+    uniforms:{...state,screen},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`
+      ${valleyClouds}
+      uniform float screen;
+      attribute vec3 lamp;
+      varying vec3 radiance;
+      void main(){
+        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+        float gate=smoothstep(.02+.18*lamp.y,.62,night);
+        if(gate<=0. || gl_Position.w<=0.){
+          gl_Position=vec4(2.,2.,2.,1.);
+          gl_PointSize=1.;
+          return;
+        }
+        vec3 delta=position-cameraPosition;
+        float pass=mountainAir(normalize(delta),length(delta),vec3(0.),.5,true).a;
+        float footprint=screen*projectionMatrix[1][1]*.5*lamp.x/gl_Position.w;
+        gl_PointSize=clamp(footprint*3.8,4.,22.);
+        vec3 tint=mix(vec3(1.,.39,.12),vec3(1.,.86,.68),lamp.y*lamp.y);
+        radiance=tint*(gate*pass*lamp.z*min(1.,footprint)*1.55);
+      }`,
+    fragmentShader:`
+      varying vec3 radiance;
+      void main(){
+        vec2 d=gl_PointCoord-.5;
+        float r=dot(d,d);
+        gl_FragColor=vec4(radiance*(exp(-82.*r)+.064*exp(-18.*r)),1.);
+        #include <colorspace_fragment>
+      }`,
+  }))
+  const viewport=new T.Vector4()
+  lights.onBeforeRender=renderer=>{screen.value=renderer.getCurrentViewport(viewport).w}
+  group.add(lights)
 }

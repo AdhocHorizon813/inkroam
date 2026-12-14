@@ -2,14 +2,15 @@ import * as T from 'three'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
+import { valleyClouds } from './valley-clouds'
 import { district } from './district'
+import { observationWheel } from './observation-wheel'
 import { river } from './river'
 import { shadowSize } from './shadows'
 
 const fragmentShader=`
-  uniform vec3 topSky,horizon,sunLight,skyLight;
-  uniform float detail,seconds,night,dusk;
-  uniform vec3 solar;
+  ${valleyClouds}
+  uniform vec3 topSky;
   varying vec3 world;
   float hash(vec2 p){
     vec3 p3=fract(p.xyx*.1031);
@@ -23,7 +24,8 @@ const fragmentShader=`
   }
   ${atmosphere}
   void main(){
-    vec3 col=sky(normalize(world));
+    vec3 ray=normalize(world);
+    vec3 col=sky(ray);
     gl_FragColor=vec4(max(vec3(0.),col),1.);
     #include <colorspace_fragment>
   }`
@@ -60,6 +62,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.add(panel)
   district(exterior,shore.model,uniforms)
   const sail=river(exterior,uniforms)
+  const revolve=observationWheel(exterior)
   // Supplies a wide shadow map only. Direct light is evaluated in the
   // district and river shaders, so this must never double-light the book.
   const key=new T.DirectionalLight(0xffffff,0)
@@ -86,6 +89,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       exterior.visible=read<1
       uniforms.seconds.value=seconds
       sail(seconds,uniforms.night.value)
+      revolve(seconds,uniforms.night.value)
     },
   }
 }

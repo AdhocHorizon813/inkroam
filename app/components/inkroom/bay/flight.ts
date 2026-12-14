@@ -1,5 +1,4 @@
 import * as T from 'three'
-import { bankZ, nearZ, shoreline, waterLevel } from './survey'
 
 // The flight camera borrows the renderer, never the reading position.
 export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:()=>boolean){
@@ -79,7 +78,7 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
       pitch=T.MathUtils.clamp(pitch,-1.54,1.54)
       camera.rotation.set(pitch,yaw,0,'YXZ')
       const pos=camera.position
-      const inside=pos.z>=-6.5
+      const inside=Math.abs(pos.x)<20 && pos.z>=-6.5 && pos.z<=45 && pos.y>-1.3 && pos.y<10.5
       const speed=(inside?5:13)*(active('ShiftLeft') || active('ShiftRight')?3:1)
       const travel=dolly*(1-Math.exp(-12*dt))
       dolly=Math.abs(dolly-travel)<.001?0:dolly-travel
@@ -88,19 +87,12 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
       motion.addScaledVector(direction,active('KeyW')-active('KeyS'))
       motion.y+=active('KeyE')-active('KeyQ')
       pos.addScaledVector(motion.normalize(),speed*dt).addScaledVector(direction,travel)
-      // Cross through the glazing only. A return from above the roof must
-      // not snap the eye into the room or through the floor.
-      if(pos.z>=-6.5){
-        if(!inside && (Math.abs(pos.x)>19.7 || pos.y< -1.25 || pos.y>10.4))pos.z=-6.8
-        else {
-          pos.x=T.MathUtils.clamp(pos.x,-19.7,19.7)
-          pos.y=T.MathUtils.clamp(pos.y,-1.25,10.4)
-        }
+      // Keep the harbour in the frustum even when looking back from the hills.
+      const far=Math.max(1080,Math.ceil(pos.length()/200)*200+1000)
+      if(camera.far!==far){
+        camera.far=far
+        camera.updateProjectionMatrix()
       }
-      pos.x=T.MathUtils.clamp(pos.x,-86,86)
-      const onLand=pos.z>=nearZ-.2 || pos.z<=shoreline(pos.x)+.2
-      pos.y=T.MathUtils.clamp(pos.y,waterLevel+(onLand?1.35:.4),46)
-      pos.z=T.MathUtils.clamp(pos.z,bankZ-92,44.8)
       camera.updateMatrixWorld()
       changed=false
       return true

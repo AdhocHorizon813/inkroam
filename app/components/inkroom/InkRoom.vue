@@ -147,6 +147,32 @@ async function quality(n:number) {
   level.value=n
   try { await scene.setEdition(edition.value,page.value,n);store() } catch {fail()}
 }
+const capturing=ref(false)
+const captureError=ref(false)
+let captureTimer=0
+async function capture(){
+  if(!ready.value || !scene || busy.value || requested.value || capturing.value || closing.value)return
+  const name='InkRoom-'+setting.value+'-'+time.value.replace(':','')+'-'+Date.now()+'.png'
+  capturing.value=true
+  captureError.value=false
+  try {
+    const image=await scene.capture()
+    if(!image)throw new Error('Frame unavailable')
+    const link=document.createElement('a')
+    const url=URL.createObjectURL(image)
+    link.href=url
+    link.download=name
+    window.setTimeout(()=>URL.revokeObjectURL(url),30000)
+    link.click()
+  } catch {
+    if(session.signal.aborted)return
+    captureError.value=true
+    clearTimeout(captureTimer)
+    captureTimer=window.setTimeout(()=>{captureError.value=false},2600)
+  } finally {
+    capturing.value=false
+  }
+}
 function toggleFlight(){
   if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
   flying.value=!flying.value
@@ -279,6 +305,11 @@ function keyboard(e:KeyboardEvent) {
     return
   }
   if(e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
+  if(e.code==='KeyP' && !e.isComposing){
+    e.preventDefault()
+    if(!e.repeat)void capture()
+    return
+  }
   if(e.key==='Tab') hidden.value=false
   if(panel.value || flying.value) return
   if(['ArrowLeft','PageUp','ArrowRight','PageDown'].includes(e.key)){
@@ -342,7 +373,7 @@ onMounted(async()=>{
 onBeforeUnmount(()=>{
   session.abort()
   store()
-  clearTimeout(timer);clearTimeout(closeTimer)
+  clearTimeout(timer);clearTimeout(closeTimer);clearTimeout(captureTimer)
   dialog.value?.close()
   scene?.destroy()
   stage.value?.replaceChildren()
@@ -366,6 +397,7 @@ onBeforeUnmount(()=>{
         </div>
         <p>{{ failed ? '书房未能打开，原文仍在。' : '漫游纸上，终有所栖。' }}</p>
       </div>
+      <div v-if="captureError" class="ir-glass ir-capture-error" role="status">截图失败，请稍后重试</div>
       <div class="ir-toolbar ir-top">
         <button type="button" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-leave" @click="close()"><span aria-hidden="true">←</span> 返回原文</button>
         <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-tools">
@@ -375,6 +407,13 @@ onBeforeUnmount(()=>{
               <svg viewBox="0 0 24 24"><path d="M20.96 14.55a9.7 9.7 0 0 1-11.5-11.5 9.5 9.5 0 1 0 11.5 11.5Z"/><path d="m17 2 1.15 3.85L22 7l-3.85 1.15L17 12l-1.15-3.85L12 7l3.85-1.15Z"/></svg>
             </span>
             <span>{{ time }}</span>
+          </button>
+          <button type="button" class="ir-camera" aria-label="保存当前画面为 PNG" title="保存当前画面为 PNG (P)" aria-keyshortcuts="P"
+            :disabled="capturing || busy || !!requested" @click="capture">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <path d="M4 6.5h3l2-3h6l2 3h3a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.5a2 2 0 0 1 2-2Z"/>
+              <circle cx="12" cy="13" r="4.2"/>
+            </svg>
           </button>
           <button aria-label="阅读设置" :aria-expanded="panel==='more'" @click="openPanel('more')">•••</button>
         </div>
