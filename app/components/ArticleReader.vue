@@ -151,10 +151,29 @@ const formatDate = (date: string) =>
    @nuxtjs/mdc, so clicks are delegated from the article container instead of
    overriding the prose component. */
 const articleContent = ref<HTMLElement | null>(null)
-const roomOpen = ref(false)
+const router = useRouter()
+const roomOpen = computed(() => route.query.view === 'inkroom')
 const roomBody = computed(() => post.value?.encryptedDocument ? privateContent.value : articleContent.value)
 const InkRoom = defineAsyncComponent(() => import('./inkroom/InkRoom.vue'))
-watch([roomBody, readable, () => post.value?.path], () => { roomOpen.value = false })
+
+// Keep the article mounted for pagination, unlocked notes and the return
+// position. A shared URL works on static hosts without a second HTML file.
+function enterRoom() {
+  if (roomOpen.value) return
+  void router.push({
+    path: route.path, query: { ...route.query, view: 'inkroom' }, hash: route.hash,
+    state: { inkRoomOrigin: route.fullPath },
+  })
+}
+function leaveRoom() {
+  if (!roomOpen.value) return
+  const state = router.options.history.state
+  if (state.inkRoomOrigin && state.inkRoomOrigin === state.back) {
+    router.back()
+  } else {
+    void router.replace({ path: route.path, query: { ...route.query, view: undefined }, hash: route.hash })
+  }
+}
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 const lightboxImages = ref<{ src: string, alt: string }[]>([])
@@ -230,7 +249,7 @@ watch(() => route.fullPath, async () => {
 
     <ArticleTools v-if="readable" :key="post.path" :content="post.encryptedDocument ? privateContent : articleContent" :title="displayedPost.title || post.title" :encrypted="!!post.encryptedDocument" :encrypted-document="post.encryptedDocument">
       <template #actions>
-        <button class="article-copy-action room-entry" data-radial-action="inkroom" type="button" aria-haspopup="dialog" @click="roomOpen = true">
+        <button class="article-copy-action room-entry" data-radial-action="inkroom" type="button" aria-haspopup="dialog" @click="enterRoom">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" /></svg>
           <span>进入书房</span>
         </button>
@@ -284,7 +303,7 @@ watch(() => route.fullPath, async () => {
     </footer>
 
     <Teleport v-if="roomOpen && readable && roomBody" to="body">
-      <InkRoom :body="roomBody" :title="displayedPost.title || post.title" :date="displayedPost.date ? formatDate(displayedPost.date) : ''" @close="roomOpen = false" />
+      <InkRoom :body="roomBody" :title="displayedPost.title || post.title" :date="displayedPost.date ? formatDate(displayedPost.date) : ''" @close="leaveRoom" />
     </Teleport>
     <FootnotePreview :key="post.path" :article="post.encryptedDocument ? privateContent : articleContent" />
     <ImageLightbox

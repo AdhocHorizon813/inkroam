@@ -25,6 +25,9 @@ export default {
     const passage = typeof to.query.passage === 'string' && /^v1-[a-f0-9]{8}-[a-z0-9]+$/.test(to.query.passage) ? to.query.passage : ''
 
     if (samePath) {
+      // Opening or closing the room must not replay a stale chapter hash.
+      if (to.hash === from.hash && to.query.passage === from.query.passage &&
+          (to.query.view === 'inkroom') !== (from.query.view === 'inkroom')) return false as const
       if (to.name === 'archive' && to.query.folder !== from.query.folder && !to.hash) {
         scrollPageToWhenReady(resolveDestinationTop(to.fullPath, savedPosition?.top))
         return false as const

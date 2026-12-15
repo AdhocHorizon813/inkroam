@@ -37,7 +37,31 @@ export function room(scene:T.Group, urban?:CityModule) {
   }
   const aperture=urban?.opening
   const view:WindowView = urban ? urban.city(scene,wood,box) : landscape(scene)
+  // Close the two returns at the window wall. In landscape the side rays
+  // hit these before reaching the edge of the scenery behind the window.
+  const halfWidth=urban?7.65:6.25
+  const floor=aperture?.floor ?? -1.55
+  const wallZ=aperture?.z ?? -2.65
+  const depth=10-wallZ
+  const centerZ=wallZ+depth/2
+  const plaster=new T.MeshStandardMaterial({color:urban?0x988e84:0xd6c7ae})
+  const panel=urban?dark:trim
+  for(const side of [-1,1]){
+    const x=side*halfWidth
+    // Keep the existing light through the window and the desk shadows.
+    box(x+side*.1,floor+4,centerZ,.2,8,depth,plaster).castShadow=false
+    box(x-side*.025,floor+.65,centerZ,.05,1.30,depth,panel).castShadow=false
+    box(x-side*.06,floor+.1,centerZ,.12,.20,depth,wood).castShadow=false
+    box(x-side*.07,floor+1.32,centerZ,.14,.08,depth,wood).castShadow=false
+    for(let z=wallZ+.24;z<9;z+=1.55){
+      box(x-side*.07,floor+.74,z,.05,1.08,.075,panel).castShadow=false
+    }
+  }
   if (!urban) {
+    box(0,floor-.05,centerZ,2*halfWidth,.1,depth,trim)
+    for(const x of [-4.18,4.18]){
+      for(const z of [-2.08,1.88])box(x,(floor-.25)/2,z,.23,-floor-.25,.23,wood,.018)
+    }
     // Desk, plaster reveal and recessed sash. The mullions cast real shadows.
     box(0,-.125,-.12,9,.25,4.64,wood,.045)
     box(-1.1,.25,-2.48,5.92,.16,.62,wood,.025)
