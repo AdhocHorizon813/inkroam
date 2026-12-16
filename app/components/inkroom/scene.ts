@@ -72,9 +72,23 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let elapsed=0, last=0, duration=0, started=0, read=0, fromRead=0
   const target=new T.Vector3(), fromTarget=new T.Vector3(), fromEye=new T.Vector3()
   let fromFov=45
+  let looking=false, yaw=0, pitch=0, fromYaw=0, fromPitch=0
+  let panStart:{id:number; x:number; y:number; yaw:number; pitch:number} | undefined
+  const baseRotation=new T.Quaternion()
+  function orient(){
+    camera.quaternion.copy(baseRotation)
+    camera.rotateY(yaw)
+    camera.rotateX(pitch)
+    camera.updateMatrixWorld()
+  }
+  function recenter(){
+    panStart=undefined
+    if(reduced.matches) yaw=pitch=0
+  }
   let motion: ((stamp:number)=>void) | null=null
   let generation=0
   function lock(value:boolean) { busy=value; cb.busy(value) }
+  let beginTurn:(()=>void) | undefined
   let printTurn:ReturnType<typeof turnPrint> | undefined
   function hide() {
     printTurn=undefined
@@ -87,6 +101,13 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     printSpread(overlay,camera,book,edition,w,h,[0,1].map(i=>single && n+i!==page ? -1 : n+i))
   }
   function bend(t:number,index:number) {
+    // Keep the resting spread intact while textures load or a finger is
+    // held still. Change the DOM and the mesh together on the first lift.
+    if(beginTurn){
+      if(t===0) return
+      beginTurn()
+      beginTurn=undefined
+    }
     book!.shape(t)
     printTurn?.(t)
     cb.preview(t>=.5 ? index : null)
@@ -135,7 +156,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     // overhead orientation as the camera approaches the book's normal.
     camera.up.set(env.id==='city' ? (target.x-camera.position.x)/Math.max(1,camera.position.z-target.z) : 0,env.id==='bay'?1:0,-1)
     camera.lookAt(target)
-    camera.updateProjectionMatrix(); camera.updateMatrixWorld()
+    camera.updateProjectionMatrix()
+    baseRotation.copy(camera.quaternion)
+    if(duration){yaw=fromYaw*(1-t);pitch=fromPitch*(1-t)}
+    orient()
     read=T.MathUtils.lerp(fromRead,view==='read'?1:0,t)
     book?.view(read,false)
     renderer.shadowMap.needsUpdate=true
@@ -149,12 +173,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     started=performance.now()
     duration=instant || reduced.matches?0:env.id==='bay' && (fromEye.z>8 || view==='room')?1550:680
     if(!duration) { pose(1);show() }
+    else {fromYaw=yaw;fromPitch=pitch}
     dirty=true
   }
   function freeWorld(enabled:boolean){
     if(disposed || env.id!=='bay' || busy || motion || drag)return false
     if(enabled && !flight){
       duration=0
+      panStart=undefined
       hide()
       read=0
       book?.view(0,false)
@@ -172,6 +198,8 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     w=canvas.clientWidth;h=canvas.clientHeight
     if(!w || !h) return
     cancelDrag()
+    panStart=undefined
+    if(duration)yaw=pitch=0
     const base=Math.min(devicePixelRatio,[1,1.45,2][quality]!)
     const ratio=env.id==='bay' && quality>0
       ? Math.max(base,Math.min(quality===2?2:1.35,4608/Math.max(w,h))) : base
@@ -219,7 +247,8 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       pose(ease(t))
       if(t===1) {duration=0;show()}
     }
-    motion?.(now)
+    if(motion) motion(now)
+    else if(drag?.ready) bend(drag.fraction,destination(drag.dir))
     env.move(reduced.matches ? 0 : elapsed,read)
     draw()
   }
@@ -242,7 +271,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       await fresh.prepare(spread(index))
       if(disposed || id!==generation) {fresh.destroy();return}
       hide()
-      motion=null;drag=null
+      motion=null;drag=null;beginTurn=undefined
       book?.destroy()
       book=fresh;edition=next
       book.book.visible=true
@@ -270,6 +299,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       next.time(minutes)
       next.move(reduced.matches?0:elapsed,read)
       const previous=env
+      yaw=pitch=0
       env=next
       next=undefined
       scene.add(env.group)
@@ -296,8 +326,13 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     page=index
     cb.preview(null)
     book!.set(spread(page))
-    motion=null;drag=null
-    refresh(!pan)
+    motion=null;drag=null;beginTurn=undefined;printTurn=undefined
+    if(!pan && view==='read' && !duration){
+      cb.changed(page,single)
+      show()
+      renderer.shadowMap.needsUpdate=true
+      dirty=true
+    } else refresh(!pan)
     if(pan && duration) duration=270
     lock(false)
     warm()
@@ -344,11 +379,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     try {
       await b.prepare(spread(index))
       if(disposed || b!==book) return
-      const pages=b.open(spread(index),pointer?.edge ?? 1)
-      if(view==='read' && edition) {
-        printTurn=turnPrint(overlay,camera,b,edition,w,h,pages,dir)
+      beginTurn=()=>{
+        const pages=b.open(spread(index),pointer?.edge ?? 1)
+        if(view==='read' && edition) printTurn=turnPrint(overlay,camera,b,edition,w,h,pages,dir)
       }
-      bend(pointer?.fraction || 0,index)
       if(pointer) {
         pointer.ready=true
         if(pointer.released===undefined) return
@@ -357,11 +391,17 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     } catch {if(!disposed) cb.failed()}
   }
   function down(e:PointerEvent) {
-    if(flight || !book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
+    if(flight || panStart || !book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
     const x=e.clientX/w,y=e.clientY/h
     ray.setFromCamera(new T.Vector2(2*x-1,1-2*y),camera)
     const hit=book.hit(ray)
-    if(!hit && view!=='read') return
+    if(!hit && view!=='read') {
+      if(looking){
+        canvas.setPointerCapture(e.pointerId)
+        panStart={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch}
+      }
+      return
+    }
     const dir=(single?x>.5:hit?hit.point.x>0:x>.5)?1:-1
     if(!can(dir)) return
     canvas.setPointerCapture(e.pointerId)
@@ -374,11 +414,17 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     void flip(dir,d)
   }
   function move(e:PointerEvent) {
+    if(panStart && e.pointerId===panStart.id){
+      const scale=T.MathUtils.degToRad(camera.fov)/h
+      const limit=view==='desk' ? .22 : env.id==='bay' ? .32 : .25
+      yaw=T.MathUtils.clamp(panStart.yaw+(e.clientX-panStart.x)*scale,-limit,limit)
+      pitch=T.MathUtils.clamp(panStart.pitch+(e.clientY-panStart.y)*scale,-.13,.13)
+      orient()
+      dirty=true
+      return
+    }
     if(!drag || e.pointerId!==drag.id) return
     drag.fraction=clamp(drag.dir*(drag.x-e.clientX)/drag.width)
-    if(drag.ready) {
-      bend(drag.fraction,destination(drag.dir))
-    }
   }
   function cancelDrag() {
     if(!drag) return
@@ -388,6 +434,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     if(d.ready) settle(destination(d.dir),d.fraction,false)
   }
   function release(e:PointerEvent) {
+    if(panStart?.id===e.pointerId) panStart=undefined
     if(!drag || e.pointerId!==drag.id) return
     const d=drag
     drag=null
@@ -408,7 +455,19 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   return {
     setEdition,jump,flip,changeRoom,freeWorld,capture,
     flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
-    camera(v:CameraView,instant=false) { if(!flight && !drag && !motion) {view=v;refresh(instant)} },
+    lookAround(enabled:boolean){
+      looking=enabled
+      if(!enabled && !flight && (yaw || pitch)){
+        recenter()
+        if(!duration) refresh()
+      }
+    },
+    camera(v:CameraView,instant=false) {
+      if(flight || drag || motion) return
+      recenter()
+      if(instant) yaw=pitch=0
+      view=v;refresh(instant)
+    },
     time(value:number) {
       minutes=value
       if(env.time(minutes)) renderer.shadowMap.needsUpdate=true

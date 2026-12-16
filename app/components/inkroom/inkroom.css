@@ -47,8 +47,8 @@ dialog.inkroom[open] {
 .ir-top > * { pointer-events:auto; }
 .ir-tools,.ir-bottom { display:flex; align-items:center; padding:3px; font-variant-numeric:tabular-nums; }
 .ir-bottom { bottom:max(14px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); max-width:98%; }
-.ir-shell.is-flying > canvas {cursor:grab;}
-.ir-shell.is-flying > canvas:active {cursor:grabbing;}
+.ir-shell:is(.is-flying,.is-looking) > canvas {cursor:grab;}
+.ir-shell:is(.is-flying,.is-looking) > canvas:active {cursor:grabbing;}
 .ir-flight-guide {padding-inline:16px;white-space:nowrap;font-size:13px;}
 .ir-flight-hold {display:none;touch-action:none;user-select:none;}
 @media (any-pointer:coarse),(max-width:570px) {

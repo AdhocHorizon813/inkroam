@@ -4,7 +4,9 @@ import { WIDTH, type Edition } from './pages'
 
 type Book = ReturnType<typeof makeBook>
 
-function print(edition: Edition, index: number) {
+function print(overlay: HTMLElement, edition: Edition, index: number) {
+  const current=overlay.querySelector<HTMLElement>(`:scope > [data-page="${index}"]`)
+  if(current) return current
   const page = edition.pages[index]?.node.cloneNode(true) as HTMLElement | undefined
   if (page) page.dataset.page = String(index)
   return page
@@ -15,13 +17,14 @@ function print(edition: Edition, index: number) {
 export function printSpread(overlay: HTMLElement, camera: PerspectiveCamera, book: Book,
   edition: Edition, width: number, height: number, indices: number[], turning = false) {
   const pages = indices.map((n,side) => {
-    const node = print(edition,n)
+    const node = print(overlay,edition,n)
     if (!node) return
     const x = (side-1)*W, y = book.top(side)
     const a = new Vector3(x,y,Z-H/2).project(camera)
     const b = new Vector3(x+W,y,Z-H/2).project(camera)
     const left = (a.x+1)*width/2, top = (1-a.y)*height/2
     const scale = (b.x-a.x)*width/(2*WIDTH)
+    node.style.clipPath=''
     node.style.transform = `translate(${left}px,${top}px) scale(${scale})`
     if (!turning) {
       node.querySelectorAll<HTMLElement>('[data-book-link],[data-detail]').forEach(el => { el.tabIndex=0 })
@@ -29,7 +32,21 @@ export function printSpread(overlay: HTMLElement, camera: PerspectiveCamera, boo
     return { node, left, top, scale }
   })
   overlay.inert = turning
-  overlay.replaceChildren(...pages.flatMap(p => p ? [p.node] : []))
+  // Preserve the mounted type, SVGs and decoded images on the stationary
+  // leaf. During pickup the outgoing page must also stay above its successor.
+  if(!turning) {
+    for(const child of Array.from(overlay.children)){
+      if(!pages.some(p=>p?.node===child)) child.remove()
+    }
+  }
+  for(const [i,p] of pages.entries()){
+    if(!p) continue
+    if(turning){
+      if(p.node.parentNode!==overlay) overlay.prepend(p.node)
+    } else if(overlay.children[i]!==p.node){
+      overlay.insertBefore(p.node,overlay.children.item(i))
+    }
+  }
   book.view(1,true)
   return pages
 }
@@ -37,10 +54,11 @@ export function printSpread(overlay: HTMLElement, camera: PerspectiveCamera, boo
 export function turnPrint(overlay: HTMLElement, camera: PerspectiveCamera, book: Book,
   edition: Edition, width: number, height: number, pages: ReturnType<Book['open']>, dir: number) {
   const resting = printSpread(overlay,camera,book,edition,width,height,[pages.left,pages.right],true)
-  const faces = [print(edition,pages.front),print(edition,pages.back)]
+  const faces = [print(overlay,edition,pages.front),print(overlay,edition,pages.back)]
   const point = new Vector3()
   const sheet = book.sheet
-  let active: HTMLElement | undefined
+  let active = faces[dir>0 ? 0 : 1]
+  if(active?.parentNode!==overlay) active=undefined
 
   // CSS matrix3d accepts homogeneous coordinates. Derive its two basis
   // vectors from the same mesh vertices and camera as the WebGL page.

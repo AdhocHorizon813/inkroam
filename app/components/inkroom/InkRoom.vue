@@ -28,6 +28,7 @@ const setting=ref<Setting>('valley')
 const requested=ref<Setting>()
 const sceneError=ref(false)
 const flying=ref(false)
+const looking=ref(false)
 const flightButtons=[
   {code:'KeyW',label:'前进'}, {code:'KeyS',label:'后退'},
   {code:'KeyE',label:'上升'}, {code:'KeyQ',label:'下降'},
@@ -57,7 +58,7 @@ let closeTimer = 0
 let initial = true
 
 function store() {
-  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, svgBackground:svgBackground.value })) } catch {}
+  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, looking:looking.value, svgBackground:svgBackground.value })) } catch {}
 }
 function load() {
   try {
@@ -65,6 +66,7 @@ function load() {
     clock.restore(s)
     if(settings.some(item=>item.id===s.setting)) setting.value=s.setting
     sound.value=s.sound===true
+    looking.value=s.looking===true
     if ([0,1,2].includes(s.level)) level.value=s.level
     svgBackground.value=s.svgBackground!==false
     if (Number.isInteger(s.size) && s.size>=minSize && s.size<=maxSize) draftSize.value=size.value=s.size
@@ -172,6 +174,11 @@ async function capture(){
   } finally {
     capturing.value=false
   }
+}
+function toggleLook(){
+  looking.value=!looking.value
+  scene?.lookAround(looking.value)
+  store()
 }
 function toggleFlight(){
   if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
@@ -364,6 +371,7 @@ onMounted(async()=>{
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
     scene.time(clock.snapshot().minutes)
+    scene.lookAround(looking.value)
     scene.camera(view.value,true)
     await layout()
     clock.start(signal)
@@ -383,7 +391,7 @@ onBeforeUnmount(()=>{
 
 <template>
   <dialog ref="dialog" class="inkroom" aria-label="InkRoom 纸上书房" @cancel.prevent="cancel" @keydown.stop @wheel.stop>
-    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel, 'is-flying':flying }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
+    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel, 'is-flying':flying, 'is-looking':looking && view!=='read' }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
       <canvas ref="canvas" aria-hidden="true" @click="hidden=false;openPanel(null)" />
       <div ref="overlay" class="ir-overlay" @click="interact" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
@@ -438,6 +446,11 @@ onBeforeUnmount(()=>{
               :aria-busy="requested===item.id" :disabled="busy" @click="chooseSetting(item.id)">{{ item.name }}</button>
           </div>
           <small v-if="sceneError" role="status">场景加载失败，请重新选择。</small>
+          <div class="ir-options ir-setting">
+            <span>有限环视</span>
+            <button role="switch" aria-label="有限环视" :aria-checked="looking" :disabled="busy || flying || !!requested" @click="toggleLook"><span /></button>
+          </div>
+          <small v-if="looking && !flying">在书房或书桌视角拖动书本外的区域，点当前视角回正。</small>
           <div v-if="setting==='bay'" class="ir-options ir-setting">
             <span>自由世界</span>
             <button role="switch" aria-label="自由世界" :aria-checked="flying" :disabled="busy || !!requested" @click="toggleFlight"><span /></button>
