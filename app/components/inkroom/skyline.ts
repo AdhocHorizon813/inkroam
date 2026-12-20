@@ -3,6 +3,7 @@ import { random, type daylight } from './landscape'
 import type { opening } from './city'
 
 const atmosphere = `
+  #include <logdepthbuf_pars_fragment>
   uniform vec3 zenith, horizon, sunDir;
   uniform float sunPower, evening, night, late, seconds;
   varying vec3 wp;
@@ -25,14 +26,18 @@ const atmosphere = `
 `
 
 const project = `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
   varying vec3 wp;
   void main(){
     wp=(modelMatrix*vec4(position,1.)).xyz;
     gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+    #include <logdepthbuf_vertex>
   }`
 
 const sky = atmosphere + `
   void main(){
+    #include <logdepthbuf_fragment>
     vec3 ray=normalize(wp-cameraPosition);
     vec3 col=air(ray);
     vec2 uv=ray.xy/max(.2,-ray.z);
@@ -50,17 +55,21 @@ const sky = atmosphere + `
 // One instance per volume. The facade grid is evaluated per fragment,
 // including the occupancy pattern, so changing the hour uploads no geometry.
 const blocks = `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
   varying vec3 wp, face, info;
   void main(){
     face=normal;
     info=instanceColor;
     wp=(instanceMatrix*vec4(position,1.)).xyz;
     gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+    #include <logdepthbuf_vertex>
   }`
 
 const facade = atmosphere + `
   varying vec3 face, info;
   void main(){
+    #include <logdepthbuf_fragment>
     vec3 ray=normalize(wp-cameraPosition);
     float id=info.x;
     float roof=abs(face.y);
@@ -104,6 +113,7 @@ const facade = atmosphere + `
 
 const water = atmosphere + `
   void main(){
+    #include <logdepthbuf_fragment>
     vec3 ray=normalize(wp-cameraPosition);
     vec2 ripple=wp.xz*vec2(3.,34.)+vec2(seconds*.21,seconds*.48);
     float wave=noise(ripple)-.5;

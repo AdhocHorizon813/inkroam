@@ -1,3 +1,4 @@
+import { surveyGLSL } from './survey'
 import type * as T from 'three'
 import type { bayDaylight } from './daylight'
 
@@ -9,6 +10,7 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
 
 // RGB holds in-scattered light and alpha holds transmittance.
 export const valleyClouds=`
+  ${surveyGLSL}
   uniform highp sampler3D weather;
   uniform float seconds,detail,night,dusk;
   uniform vec3 skyLight,sunLight,horizon,solar,moon;
@@ -117,13 +119,14 @@ export const valleyClouds=`
   vec4 mountainAir(vec3 ray,float limit,vec3 haze,float jitter,bool extinctionOnly){
     vec4 air=vec4(0.,0.,0.,1.);
     float end=min(79.,limit*km);
-    float base=(cameraPosition.y+5.6)*km;
+    float base=(surveyPoint(cameraPosition).y+5.6)*km;
     float start=0.;
     if(ray.y>0.){
-      float low=ray.z<0. ? .32 : lowestBase;
-      start=max(0.,(low-base)/ray.y);
+      // The camera can be inside valley fog. A direction-dependent
+      // cloud base cuts the sky in half when looking along the ridge.
+      start=max(0.,(.16-base)/ray.y);
       end=min(end,(cloudTop-base)/ray.y);
-    }else if(base<.32)return air;
+    }else if(base<.16)return air;
     if(end<=start)return air;
     float lunar=smoothstep(.65,.99,night);
     vec3 light=normalize(mix(vec3(solar.x,max(.025,solar.y),solar.z),moon,lunar));
@@ -140,7 +143,7 @@ export const valleyClouds=`
       float ds=min(stepSize,end-t);
       float d=t+jitter*ds;
       t+=ds;
-      vec3 worldPos=cameraPosition+ray*(d/km);
+      vec3 worldPos=surveyPoint(cameraPosition)+ray*(d/km);
       vec3 p=worldPos*km;
       p.y=base+ray.y*d+.5*d*d/earth;
       float h;

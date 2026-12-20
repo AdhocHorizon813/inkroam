@@ -232,11 +232,22 @@ export function room(scene:T.Group, urban?:CityModule) {
       opening:{value:aperture ? new T.Vector4(aperture.left,aperture.right,aperture.floor,aperture.top) : new T.Vector4()},
       bars:{value:aperture ? new T.Vector2(...aperture.bars) : new T.Vector2()},
       paneZ:{value:aperture?.z ?? -2.5}, slope:{value:1}, dx:{value:0}, strength:{value:0} },
-    vertexShader:`varying vec3 wp; void main(){wp=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
-    fragmentShader:`varying vec3 wp; uniform float slope,dx,strength,paneZ;
+    vertexShader:`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec3 wp;
+      void main(){
+        wp=(modelMatrix*vec4(position,1.)).xyz;
+        gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
+      varying vec3 wp; uniform float slope,dx,strength,paneZ;
       uniform vec4 opening;
       uniform vec2 bars;
       void main(){
+        #include <logdepthbuf_fragment>
         vec3 dir=normalize(wp-cameraPosition);
         float end=length(wp-cameraPosition), start=max(0.,end-6.);
         float glow=0.;

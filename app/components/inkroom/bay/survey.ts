@@ -1,8 +1,25 @@
+// The hall, camera and book use scene units. One survey unit represents
+// ten metres on the quay, including the river, vessels and mountain mesh.
+// Register the survey at the original panoramic eye to keep its composition.
+export const personHeight=1.75
+export const unitsPerMetre=2.4
+export const surveyMetres=10
+export const surveyScale=surveyMetres*unitsPerMetre
+export const floorY=-.75*unitsPerMetre
+export const eyeY=floorY+(personHeight-.12)*unitsPerMetre
+export const eyeZ=38
+export const bayFar=1080*surveyScale
+export const surveyGLSL=`
+  const float surveyScale=${surveyScale.toFixed(1)};
+  const vec3 origin=vec3(0.,${eyeY},${eyeZ}.);
+  vec3 surveyPoint(vec3 p){return origin+(p-origin)/surveyScale;}
+`
+
 // Y-up world coordinates. The Blender survey uses Z up, with the far
-// bank centred at y=0 and the near embankment at y=-64.
+// bank centred at y=0. The near inlet reaches y=-84 below the study.
 export const waterLevel=-5.6
 export const bankZ=-140
-export const nearZ=bankZ+128
+export const nearZ=bankZ+168
 export const channelZ=bankZ+53
 
 export function shoreline(x:number){

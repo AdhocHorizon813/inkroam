@@ -49,6 +49,7 @@ function elevation(x:number,inland:number,south:boolean){
 
 const fragmentShader=`
   ${valleyClouds}
+  #include <logdepthbuf_pars_fragment>
   uniform vec3 sunDir;
   uniform sampler2D heights;
   uniform vec2 uvScale;
@@ -58,7 +59,7 @@ const fragmentShader=`
     varying vec3 tint;
     varying vec2 light;
   #elif defined(SOUTH_BANK)
-    varying vec2 verge;
+    varying vec3 verge;
   #endif
   float hash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
@@ -81,9 +82,10 @@ const fragmentShader=`
     return 1.-smoothstep(.01,.22,cover);
   }
   void main(){
+    #include <logdepthbuf_fragment>
     float h=world.y-(${waterLevel}+.54);
     vec3 n=normalize(slope);
-    float dist=length(world-cameraPosition);
+    float dist=length(world-surveyPoint(cameraPosition));
     #ifdef VILLAS
     vec3 foliage=tint*(skyLight*(.37+.22*n.y)+sunLight*max(dot(n,sunDir),0.)*visibility(h));
     foliage*=1.-night*.84;
@@ -107,6 +109,12 @@ const fragmentShader=`
     float sun=max(0.,dot(n,sunDir))*visibility(h);
     vec3 foliage=surface*(skyLight*(.28+.34*n.y)+sunLight*sun*1.43)*(.58+.83*wood);
     foliage*=1.-night*.91;
+    #ifdef SOUTH_BANK
+    // Stations correspond to individual fixtures on the switchbacks.
+    float along=mod(verge.z+1.,4.)-2.;
+    float cone=exp(-2.6*along*along-3.7*verge.x*verge.x);
+    foliage+=vec3(.081,.053,.028)*cone*night*(1.-smoothstep(1.8,2.6,verge.y));
+    #endif
     #endif
     // Air light builds over distance, with mist settling in the valleys.
     float veil=1.-exp(-max(0.,dist-175.)*.00128);
@@ -114,7 +122,7 @@ const fragmentShader=`
     vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
     vec3 col=mix(foliage,air,clamp(veil+mist,0.,.94));
     float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
-    vec4 cloud=mountainAir((world-cameraPosition)/dist,dist,air,jitter,false);
+    vec4 cloud=mountainAir((world-surveyPoint(cameraPosition))/dist,dist,air,jitter,false);
     gl_FragColor=vec4(col*cloud.a+cloud.rgb,1.);
     #include <colorspace_fragment>
   }`
@@ -143,12 +151,14 @@ export function hinterland(group:T.Group,state:BayWeather){
         gridSize:{value:new T.Vector2(cols+1,rows+1)},
       },
       vertexShader:`
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
         varying vec3 world,slope;
         varying vec2 atlas;
         uniform vec2 gridSize;
         #ifdef SOUTH_BANK
-          attribute vec2 road;
-          varying vec2 verge;
+          attribute vec3 road;
+          varying vec3 verge;
         #endif
         void main(){
           #ifdef SOUTH_BANK
@@ -157,7 +167,8 @@ export function hinterland(group:T.Group,state:BayWeather){
           world=position;
           slope=normal;
           atlas=(vec2(uv.x,1.-uv.y)*(gridSize-1.)+.5)/gridSize;
-          gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          #include <logdepthbuf_vertex>
         }`,
       fragmentShader,
     })
@@ -165,6 +176,8 @@ export function hinterland(group:T.Group,state:BayWeather){
       const buildings=new T.ShaderMaterial({
         defines:{VILLAS:1},uniforms:material.uniforms,fragmentShader,
         vertexShader:`
+          #include <common>
+          #include <logdepthbuf_pars_vertex>
           uniform vec2 gridSize,uvScale;
           varying vec3 world,slope,tint;
           varying vec2 atlas,light;
@@ -177,7 +190,8 @@ export function hinterland(group:T.Group,state:BayWeather){
             tint=instanceColor;
             vec2 uvHill=vec2(.5,0.)+(world.xz-vec2(0.,${bankZ}.))*uvScale;
             atlas=(uvHill*(gridSize-1.)+.5)/gridSize;
-            gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+            gl_Position=projectionMatrix*modelViewMatrix*vec4(world,1.);
+            #include <logdepthbuf_vertex>
           }`,
       })
       hillsideLights(group,state,hillside(group,grid,buildings))
@@ -187,6 +201,7 @@ export function hinterland(group:T.Group,state:BayWeather){
       const h=p.getY(i)-waterLevel-.54
       data[i]=Math.round(255*T.MathUtils.clamp(h/112,0,1))
     }
+    material.side=T.DoubleSide
     const mesh=new T.Mesh(grid,material)
     mesh.userData.disposeRoom=()=>heights.dispose()
     group.add(mesh)
@@ -203,27 +218,32 @@ function hillsideLights(group:T.Group,state:BayWeather,{points,lamps}:ReturnType
     uniforms:{...state,screen},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
     vertexShader:`
       ${valleyClouds}
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
       uniform float screen;
       attribute vec3 lamp;
       varying vec3 radiance;
       void main(){
-        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
         float gate=smoothstep(.02+.18*lamp.y,.62,night);
         if(gate<=0. || gl_Position.w<=0.){
           gl_Position=vec4(2.,2.,2.,1.);
           gl_PointSize=1.;
           return;
         }
-        vec3 delta=position-cameraPosition;
+        vec3 delta=position-surveyPoint(cameraPosition);
         float pass=mountainAir(normalize(delta),length(delta),vec3(0.),.5,true).a;
-        float footprint=screen*projectionMatrix[1][1]*.5*lamp.x/gl_Position.w;
+        float footprint=screen*projectionMatrix[1][1]*.5*lamp.x*surveyScale/gl_Position.w;
         gl_PointSize=clamp(footprint*3.8,4.,22.);
         vec3 tint=mix(vec3(1.,.39,.12),vec3(1.,.86,.68),lamp.y*lamp.y);
         radiance=tint*(gate*pass*lamp.z*min(1.,footprint)*1.55);
       }`,
     fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
       varying vec3 radiance;
       void main(){
+        #include <logdepthbuf_fragment>
         vec2 d=gl_PointCoord-.5;
         float r=dot(d,d);
         gl_FragColor=vec4(radiance*(exp(-82.*r)+.064*exp(-18.*r)),1.);

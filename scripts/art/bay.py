@@ -157,7 +157,7 @@ champagne=mat('Champagne',(1,.65,.32),glow=3.7)
 opal=mat('Opal',(.53,.9,.91),glow=2.9)
 azure=mat('Azure',(.19,.58,.95),glow=2.9)
 archLight=mat('Arch wash',(1,.61,.28),glow=4.6)
-deckLight=mat('Deck line',(.40,.73,1),glow=4)
+streetLight=mat('Street lantern',(1,.68,.40),glow=6)
 pierLight=mat('Abutment',(1,.53,.18),glow=3.4)
 
 def tree(x,y,z):
@@ -204,9 +204,22 @@ def span(y,side=0,dz=0):
     rise = 1.78*math.sin(t*math.pi)**2
     return Vector((x+dx,y-dx*slope,grade+.012+rise+dz))
 
+def lamp(x,y,z,dx,dy):
+    # 8 m column, inclined outreach and down-facing luminaire. The final
+    # beam also defines the photometric centre in the live ground light map.
+    beam((x,y,z),(x,y,z+.31),.006,steel)
+    beam((x,y,z+.265),(x+dx*.09,y+dy*.09,z+.325),.005,steel)
+    beam((x+dx*.07,y+dy*.07,z+.325),(x+dx*.122,y+dy*.122,z+.325),.016,carbon)
+    beam((x+dx*.073,y+dy*.073,z+.313),(x+dx*.119,y+dy*.119,z+.313),.012,streetLight)
+
+def inlet(x):
+    # Bring the promenade up to the study while keeping the bridge landing.
+    t=min(1,max(0,(42-abs(x))/32))
+    return -64-20*t*t*(3-2*t)
+
 def waterfront(side):
     def bank(x,d,h):
-        return (x,(coast(x) if side==1 else -64)+side*d,h)
+        return (x,(coast(x) if side==1 else inlet(x))+side*d,h)
     samples=[i*.5 for i in range(-250,251)]
     if side<0: samples.reverse()
     strip(((bank(x,0,grade),(x,105 if side==1 else -124,grade)) for x in reversed(samples)),tarmac)
@@ -224,17 +237,22 @@ def waterfront(side):
             tree(*bank(x,1.41,.31))
         if i%2==0:
             beam(bank(x,2.27,.252),bank(x+.96,2.27,.252),.011,ivory)
-            beam(bank(x,.31,.27),bank(x,.31,.56),.021,steel)
-            beam(bank(x,.31,.56),bank(x,.31,.615),.047,gold)
+            if abs(x-span(bank(x,1.4,0)[1]).x)>1.62:
+                lamp(*bank(x,1.12,.27),0,side)
+            if i%4==0:
+                for k in [-.33,.33]:
+                    slab(*bank(x+k,.65,.27),.14,.035,.025,bronze)
+                    beam(bank(x+k,.65,.27),bank(x+k,.65,.387),.007,steel)
+                slab(*bank(x,.65,.38),.95,.051,.014,bronze)
     if side==1:
         # Low terraces follow the river. The orthogonal street grid only
         # starts behind them. Leave a corridor beneath the bridge approach.
         for x in range(-98,100,4):
             y=max(coast(x-2),coast(x),coast(x+2))+3.55
-            if abs(x)<6 or y>7.35: continue
+            if abs(x)<4 or y>7.35: continue
             d=7.8-y
             slab(x,y+d/2,grade,3.96,d,.055,park)
-            if d>3 and rand()>.28:
+            if d>1.35 and rand()>.16:
                 tower(x,y+d*.53,2.6+rand()*.7,min(3.2,d*.72),.6+1.44*rand(),False)
             for k in [-1.4,-.68,0,.65,1.45]:
                 tree(x+k,y+.22,grade+.055)
@@ -251,9 +269,62 @@ def waterfront(side):
                 slab(x+dx,edge-3.11,.13,.07,.08,.09,carbon)
     finish('Riverside '+str(side))
 
+def harbour_tower(x,y,w,d,height,lantern):
+    # Survey units are 20 m in plan and 26.5 m in elevation. The curtain
+    # wall follows the actual floor plates, including the curved shoulders.
+    detail=random.Random(f'harbour:{x}:{y}')
+    levels=round(height*26.5/(4.15 if lantern else 3.65))
+    step=height/levels
+    bays=36 if lantern else 24
+    base=grade+.055
+    skin=glass[0] if lantern else detail.choice([glass[2],jade,smoke])
+    def point(i,floor,offset=0):
+        t=floor/levels
+        theta=tau*i/bays
+        taper=1-.09*t-.26*max(0,(t-.76)/.24)**2 if lantern else 1
+        def curve(v): return math.copysign(abs(v)**(.69 if lantern else 1),v)
+        return (x+curve(math.cos(theta))*(w*.5*taper+offset),
+                y+curve(math.sin(theta))*(d*.5*taper+offset),base+step*floor)
+    # The first strip edge runs up the facade. Traverse clockwise so its
+    # cross product points out towards the street, including the windows.
+    def belt(low,high,offset,m):
+        strip(((point(i,low,offset),point(i,high,offset)) for i in range(bays,-1,-1)),m)
+    slab(x,y,base,w+.12,d+.12,3*step,bronze,.28)
+    slab(x,y,base+.08,w+.13,d+.13,step*1.85,lobby,.28)
+    for f in range(3,levels):
+        belt(f,f+1,0,skin)
+        belt(f,f+.18,.012,steel)
+        if f%19==0 or f==levels-1:
+            belt(f+.18,f+.93,.014,carbon)
+            belt(f+.76,f+.94,.023,champagne if lantern else opal)
+            continue
+        suite=detail.choice([officeSoft,officeDim,officeCool,officeSoft])
+        occupancy=detail.uniform(.06,.58)
+        for i in range(bays):
+            if detail.random()>occupancy: continue
+            strip(((point(j,f+.29,.018),point(j,f+.83,.018)) for j in [i+.93,i+.07]),suite)
+    def cap(floor,m):
+        strip(((point(i,floor),(x,y,base+step*floor)) for i in range(bays,-1,-1)),m)
+    cap(levels,steel)
+    for i in range(bays):
+        for a,b in [(3,levels*.76),(.76*levels,.89*levels),(.89*levels,levels)]:
+            beam(point(i,a,.026),point(i,b,.026),.012,ash if i%4==0 else steel)
+        if lantern:
+            tip=levels+2.7+1.15*math.cos(4*tau*i/bays)
+            beam(point(i,levels,.014),point(i,tip,.014),.032,champagne)
+    if lantern:
+        belt(levels,levels+2.1,0,gold)
+        cap(levels+2.1,bronze)
+    else:
+        slab(x,y,base+height,w*.49,d*.56,.22,steel)
+
+
 def tower(x,y,w,d,h,landmark):
     # Keep the district layout seed independent of extra facade details.
     detail=random.Random(f'{x:.3f}:{y:.3f}')
+    # Each lot has its own random stream so adding rear elevations does
+    # not change the street plan or the positions of neighbouring towers.
+    rand,pick=detail.random,detail.choice
     skin=pick(glass)
     edge=pick([carbon,steel,ash,ivory])
     trim=pick([white,gold,ice,blue])
@@ -263,6 +334,9 @@ def tower(x,y,w,d,h,landmark):
     style=detail.choice(['loft','terrace','hotel']) if h<2.8 else detail.choice(['office','terrace','hotel','office','atrium'])
     if landmark:
         style='spire' if 30<x<40 else 'atrium' if x<0 else 'hotel'
+    elif h>4 and detail.random()<.105:
+        harbour_tower(x,y,w,d,h,False)
+        return
     if style=='loft':
         edge,skin=detail.choice([brick,limestone]),glass[0]
     elif style=='terrace':
@@ -289,7 +363,6 @@ def tower(x,y,w,d,h,landmark):
             # Recessed vertical cores separate projecting balcony stacks.
             slab(x,y,bottom,w*.19,d+.12,height,edge)
         for axis,sign in [(0,-1),(1,-1),(1,1),(0,1)]:
-            if y>40 and (axis or sign==1): continue
             span=(d if axis else w)*(.80 if bevel else .98)
             face=(w if axis else d)*.5*sign
             def panel(u,z,width,depth,thickness,m,offset=0):
@@ -348,7 +421,7 @@ def tower(x,y,w,d,h,landmark):
                         panel(s*span*.47,bottom,.029,.023,height,accent,.097)
             if style=='atrium' and tier and not axis:
                 # Structural diagonal braces on the broad glazed elevations.
-                bands=max(1,round(height/1.14))
+                bands=max(1,round(height/(2.05 if landmark else 1.14)))
                 for i in range(bands):
                     for s in [-1,1]:
                         beam((x+s*.455*span,y+face+sign*.078,bottom+i*height/bands),
@@ -362,7 +435,7 @@ def tower(x,y,w,d,h,landmark):
         for k in range(5):
             size=1.18-.155*k
             slab(x,y,top,w*size,d*size,.242,bronze,.36)
-            slab(x,y,top+.183,w*size+.016,d*size+.016,.059,champagne,.36)
+            slab(x,y,top+.183,w*size+.016,d*size+.016,.059,rose,.36)
             top+=.242
         slab(x,y,top,w*.33,d*.33,.42,lobby,.25)
         top+=.42
@@ -391,8 +464,41 @@ def tower(x,y,w,d,h,landmark):
 waterfront(1)
 waterfront(-1)
 
-# Blocks on a street grid, with a low riverfront, two commercial centres,
-# a central view corridor and a clear boulevard leading off the bridge.
+# The bridge fans into a meandering boulevard. Minor streets bend more
+# gently towards the foothills. The same centreline sets the lot setbacks.
+def street(k,y):
+    if k==0:
+        s=max(0,y-14)
+        return 3.55*math.sin(s*.111)**2*math.cos(s*.053-.8)
+    if abs(k)>=10: return k*10
+    return k*10+1.3*math.sin((y-10)*.093)*math.sin(.87*k+.5)
+
+def road_half(k):
+    return .89 if k==0 else .44
+
+def roads():
+    for k in range(-9,10):
+        half=road_half(k)
+        start=14 if k==0 else 8
+        path=[i/4 for i in range(start*4,393)]
+        def point(y,u,h):
+            return (street(k,y)+u,y,grade+h)
+        sweep(path,point,rectangle(-half,half,.002,.012),tarmac)
+        for side in [-1,1]:
+            u=side*(half-.055)
+            sweep(path,point,rectangle(u-.009,u+.009,.012,.018),ivory)
+            if not k:
+                sweep(path,point,rectangle(side*.034-.008,side*.034+.008,.012,.017),ivory)
+        for i in range(start,98):
+            if k: beam(point(i,0,.018),point(i+.48,0,.018),.006,ash)
+            if i%2==0:
+                side=1 if i%4==0 else -1
+                lamp(*point(i,side*(half+.067),.015),-side,0)
+    finish('Boulevards')
+
+roads()
+
+# Staggered lots follow the bends without intruding into the lanes.
 for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
     y+=4.5
     pitch = [5,5,6,7,8,9,10,11,12,12][row]
@@ -400,38 +506,55 @@ for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
     # end at a school, park or larger commercial site in the next row.
     block=-10
     while block<10:
-        width=2 if row>1 and block not in [-6,-1,3,9] and rand()<.47 else 1
-        left,right=block*10+.64,(block+width)*10-.64
+        width=2 if row>1 and block not in [-6,-2,-1,0,3,9] and rand()<.42 else 1
+        pitch_y=pitch-1.26
+        cross=[y+pitch_y*i/10 for i in range(-5,6)]
+        left=max(street(block,v) for v in cross)+road_half(block)+.19
+        right=min(street(block+width,v) for v in cross)-road_half(block+width)-.19
         block+=width
         first=block-width
-        if first in [-1,0] and row<2:
+        if first in [-1,0] and row==0:
+            # A low pair of waterfront arcades flank the ramp.
             cx=(left+right)/2
-            slab(cx,y,grade,7.4,3.73,.05,park)
-            for j in range(13):
-                tree(cx+6.8*(rand()-.5),y+3.2*(rand()-.5),grade+.05)
+            slab(cx,y,grade,right-left,pitch_y,.055,quay)
+            tower(cx,y,4.6,2.5,1.12,False)
+            for j in range(6):
+                tree(left+.6+(right-left-1.2)*j/5,y-1.59,grade+.055)
             continue
-        pitch_y=pitch-1.26
         for part in range(width):
             slab(left+(part+.5)*(right-left)/width,y,grade,(right-left)/width,pitch_y,.055,quay)
-        if row>1 and rand()<.095:
+        if row>1 and first not in [-1,0] and rand()<.048:
             for part in range(width):
                 cx=left+(part+.5)*(right-left)/width
                 slab(cx,y,grade+.055,(right-left)/width-.48,pitch_y-.47,.023,park)
                 for j in range(18):
                     tree(cx+(rand()-.5)*7.4,y+(rand()-.5)*(pitch_y-.93),grade+.078)
             continue
-        slots_per_block = (3 if row<3 else pick([2,2,3]))*width
+        slots_per_block=max(2,round((right-left)/(3 if row<3 else 3.7)))
         lot = (right-left)/slots_per_block
         for j in range(slots_per_block):
             x = left+lot*(j+.5)
             w = lot*(.62+.24*rand())
             d = (pitch-2.02)*(.60+.36*rand())
-            center = 31+.12*y
-            cbd = math.exp(-((x-center)/18)**2)+.68*math.exp(-((x+32+.3*y)/21)**2)
-            h = (1.06+8.45*cbd+1.19*rand())*(.43+.57*rand())*min(1,.20+.29*row)
-            landmark = row==1 and first in [-4,-2,2,3,4] and j==1
+            # Low quayside, a continuous midtown behind it, then three
+            # overlapping business districts with a saddle at the ramp.
+            ridge=max(math.exp(-((x-26-.14*y)/19)**2),
+                      .82*math.exp(-((x+15+.09*y)/17)**2),
+                      .71*math.exp(-((x+38+.23*y)/16)**2))
+            core=math.exp(-((x-.04*y)/48)**4)
+            h=(1.45+core*3.55+5.25*ridge+1.32*rand())*(.51+.49*rand())
+            h*=min(1,.23+.29*row)*max(.46,1-.011*max(0,y-40))
+            # A second pair of business centres wraps the ends of the bay.
+            outer=math.exp(-((abs(x)-62)/17)**2)
+            h+=outer*(2.8+2.6*rand())*min(1,.16+.28*row)
+            if row==3 and left<0<right and abs(x)<lot*.56:
+                h=8.55
+            landmark = row==1 and first in [-4,-2,1,3,4] and j==1
             if landmark:
-                h = {-4:8.9,-2:5.7,2:8.1,3:12.9,4:9.6}[first]
+                h = {-4:8.9,-2:10.45,1:6.6,3:10.6,4:7.9}[first]
+            if row==1 and first==2 and j==0:
+                harbour_tower(x,y,lot*.91,2.49,14.65,True)
+                continue
             if row==0 and j==1 and first%3==1:
                 slab(x,y,grade+.055,lot-.24,d,.025,park)
                 for off in [-.64,0,.67]: tree(x+off,y,grade+.08)
@@ -439,12 +562,10 @@ for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
                 tower(x,y,w,d,h,landmark)
         if row<5:
             for j in range(6*width):
-                tree(left+.58+j*1.5,y-(pitch-1.7)/2,grade+.055)
+                tree(left+(j+.5)*(right-left)/(6*width),y-(pitch-1.7)/2,grade+.055)
     finish('District '+str(row))
 
 
-for i in range(15,98):
-    slab(0,i,grade+.003,.02,.52,.009,ivory)
 for i in range(-119,-76):
     slab(-49,i,grade+.003,.02,.52,.009,ivory)
     for s in [-1,1]:
@@ -461,14 +582,14 @@ for s in [-1,1]:
     edge=s*.911
     sweep(stations,span,rectangle(edge-.052,edge+.052,0,.065),ivory)
     sweep(stations,span,rectangle(edge-.017,edge+.017,.14,.163),steel)
-    # On the outside fascia, clear of the girder and the crash barrier.
-    sweep(stations,span,rectangle(s*.985-.015,s*.985+.015,-.102,-.041),deckLight)
+    # Keep the rib wash, but use individual luminaires on the carriageway.
     sweep(stations,span,rectangle(s*.782-.012,s*.782+.012,0,.009),ivory)
     for i in range(-152,29):
         beam(span(i*.5,edge,.063),span(i*.5,edge,.14),.013,steel)
-    for i in range(-75,14,3):
-        beam(span(i,edge,.065),span(i,edge,.419),.015,steel)
-        beam(span(i,edge,.419),span(i,s*.711,.419),.036,lobby)
+    for i in range(-75,14,2):
+        p=span(i,edge,.065)
+        normal=span(i,edge-s)-span(i,edge)
+        lamp(*p,normal.x,normal.y)
 for y in range(-76,14):
     beam(span(y,0,.009),span(y+.5,0,.009),.013,ivory)
     if rand()>.39: continue

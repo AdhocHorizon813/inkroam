@@ -1,0 +1,9 @@
+《檐下慢信》 / Letters Under the Eaves · InkRoom
+
+钢琴使用 Alexander Holm 的 Salamander Grand Piano v3 软力度录音，由 kinwie 整理为 FLAC/SFZ。
+来源 https://github.com/sfzinstruments/SalamanderGrandPiano/tree/3382bf9496bba2486f5ab0de55a264d1dfc38404
+许可 Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+选用 v4 力度层，经移调、动态滤波、起音与延音调整、混响处理，模拟柔和的毛毡音色。
+其余声部由程序合成。原始采样作者未参与本曲创作。

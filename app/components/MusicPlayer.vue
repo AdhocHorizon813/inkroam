@@ -6,10 +6,15 @@ import { musicTracks, musicTime, musicPreferences, loadMusicForPlay, MUSIC_STORA
 import { listLocalMusic, localMusicFile, addLocalMusic, deleteLocalMusic, localMusicCover, saveMusicCover, prepareMusicCover } from '~/utils/local-music'
 type Track = { id: string; title: string; english: string; mood: string; duration: number; local?: boolean; volume?: number }
 const tracks = ref<Track[]>(musicTracks.map(track => ({ ...track })))
+const roomMenu = ref(false)
+function setRoomMenu(active: boolean) { roomMenu.value = active }
 const managing = ref(false), importing = ref(false), libraryReady = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const orderKey = 'inkroam-music-order-v1'
-const vol2MigrationKey = 'inkroam-music-vol2-added'
+const releases = [
+  { key: 'inkroam-music-vol2-added', tracks: musicTracks.filter(t => 'volume' in t && t.volume === 2) },
+  { key: 'inkroam-music-eaves-added', tracks: musicTracks.filter(t => t.id === 'letters-under-the-eaves') },
+]
 let objectUrl: string | null = null
 const config = useRuntimeConfig()
 const audio = ref<HTMLAudioElement | null>(null)
@@ -128,8 +133,8 @@ watch(open, async value => {
   panelHeight.value = target
   resizing.value = false
 })
-watch([open, () => current.value.id, () => tracks.value.length], () => {
-  if (!open.value) return
+watch([open, roomMenu, () => current.value.id, () => tracks.value.length], () => {
+  if (!open.value && !roomMenu.value) return
   void refreshCover()
   // Read local lengths while the panel is open; every track is guarded by its own
   // duration, so a probe runs at most once per file per session.
@@ -487,10 +492,11 @@ async function restoreLibrary() {
     // Introduce the new album once; keep old hidden tracks and user ordering.
     // Persist the order before the marker so an interrupted write is retryable.
     try {
-      if (localStorage.getItem(vol2MigrationKey) !== '1') {
-        for (const track of musicTracks) if (track.volume === 2 && !ids.includes(track.id)) ids.push(track.id)
+      for (const release of releases) {
+        if (localStorage.getItem(release.key) === '1') continue
+        for (const track of release.tracks) if (!ids.includes(track.id)) ids.push(track.id)
         localStorage.setItem(orderKey, JSON.stringify(ids))
-        localStorage.setItem(vol2MigrationKey, '1')
+        localStorage.setItem(release.key, '1')
       }
     } catch { /* Storage may be unavailable; the session still has the new album. */ }
     const active = audio.value?.hasAttribute('src') || loading.value || pendingSeek.value !== null ? current.value.id : selected
@@ -684,6 +690,12 @@ function onPlaying() {
   playing.value = true; continuing.value = false; loading.value = false; hasPlayed.value = true
   scheduleProgress()
 }
+
+defineExpose({
+  tracks, current, coverSrc, loading, showPause, message, playbackModeLabel,
+  elapsed, duration, knownDuration, progressRatio, volume, setRoomMenu,
+  togglePlay, previousTrack, nextTrack, selectTrack, cyclePlaybackMode, seek, changeVolume,
+})
 </script>
 
 <template>
@@ -695,7 +707,7 @@ function onPlaying() {
     <section id="music-panel" v-experimental-glass="open" v-glass-presence="open" data-glass-module="music" ref="panel" class="music-panel music-surface" :class="{ 'is-open': open, 'is-expanded': expanded, 'is-morphing': morphing, 'is-resizing': resizing }" :style="{ height: expanded ? undefined : panelHeight === null ? undefined : `${panelHeight}px` }" :role="expanded ? 'dialog' : undefined" :aria-modal="expanded ? true : undefined" :aria-hidden="!open" :inert="!open" aria-label="音乐播放器">
       <div class="music-scroll">
         <div ref="body" class="music-body">
-            <header data-music-morph><span class="music-kicker">{{ current.local ? 'MY MUSIC' : 'PAPER HOURS · VOL. ' + (current.volume || 1) }}</span><div class="music-header-actions"><button ref="fullscreenButton" type="button" :aria-label="expanded ? '退出全屏音乐' : '全屏音乐'" :aria-pressed="expanded" @click="setExpanded(!expanded)"><svg viewBox="0 0 24 24" aria-hidden="true"><path v-if="expanded" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /><path v-else d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" /></svg></button><button type="button" aria-label="关闭音乐面板" @click="close(true)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div></header>
+            <header data-music-morph><span class="music-kicker">{{ current.local ? 'MY MUSIC' : current.volume ? 'PAPER HOURS · VOL. ' + current.volume : 'INKROOM' }}</span><div class="music-header-actions"><button ref="fullscreenButton" type="button" :aria-label="expanded ? '退出全屏音乐' : '全屏音乐'" :aria-pressed="expanded" @click="setExpanded(!expanded)"><svg viewBox="0 0 24 24" aria-hidden="true"><path v-if="expanded" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /><path v-else d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5" /></svg></button><button type="button" aria-label="关闭音乐面板" @click="close(true)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div></header>
           <div class="music-content">
             <div class="music-now">
               <div class="music-cover-stack" data-music-morph><Transition name="music-cover"><MusicArtwork :key="current.id + coverSrc" :track-id="current.id" :src="coverSrc" /></Transition></div>
@@ -737,7 +749,8 @@ function onPlaying() {
               </li>
             </ol>
             <button v-if="managing" class="music-restore" type="button" :disabled="importing" @click="restoreBuiltins">恢复内置曲目</button>
-            <a v-if="managing && current.volume === 2" class="music-credits" :href="`${config.app.baseURL}audio/lofi-vol02/CREDITS.txt`" target="_blank" rel="noopener">音乐制作与采样署名 ↗</a>
+            <a v-if="managing && current.id === 'letters-under-the-eaves'" class="music-credits" :href="`${config.app.baseURL}audio/inkroom/CREDITS.txt`" target="_blank" rel="noopener">音乐制作与采样署名 ↗</a>
+            <a v-else-if="managing && current.volume === 2" class="music-credits" :href="`${config.app.baseURL}audio/lofi-vol02/CREDITS.txt`" target="_blank" rel="noopener">音乐制作与采样署名 ↗</a>
             <label class="music-volume" for="music-volume"><span>音量</span><GlassRange><input id="music-volume" class="music-range" :style="{ '--range-progress': `${volume * 100}%` }" type="range" min="0" max="1" step="0.01" :value="volume" :aria-valuetext="`${Math.round(volume * 100)}%`" @input="changeVolume"></GlassRange><output for="music-volume">{{ Math.round(volume * 100) }}%</output></label>
             </div>
           </div>

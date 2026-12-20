@@ -53,7 +53,8 @@ function gradeRoad(grid:T.PlaneGeometry){
   }
   // Signed distance for interpolation across the road, absolute distance
   // to reject sign changes between adjacent passes of the switchback.
-  const road=new T.BufferAttribute(new Float32Array(p.count*2).fill(12),2)
+  // Store distance along the route as well, for the pools below the lamps.
+  const road=new T.BufferAttribute(new Float32Array(p.count*3).fill(12),3)
   const level=new Float32Array(p.count)
   for(let i=1;i<track.length;i++){
     const a=track[i-1]!,b=track[i]!
@@ -64,7 +65,7 @@ function gradeRoad(grid:T.PlaneGeometry){
       const t=T.MathUtils.clamp((x*dx+z*dz)/(dx*dx+dz*dz),0,1)
       const d=Math.hypot(x-t*dx,z-t*dz)
       if(d>=road.getY(k))continue
-      road.setXY(k,dx*z-dz*x>0?d:-d,d)
+      road.setXYZ(k,dx*z-dz*x>0?d:-d,d,i-1+t)
       level[k]=lerp(a.y,b.y,t)
     }
   }
@@ -117,7 +118,7 @@ export function hillside(group:T.Group,grid:T.PlaneGeometry,material:T.ShaderMat
   }
 
   const lights=random(936)
-  let nextLot=0,nextLamp=5
+  let nextLot=0
   for(let i=5;i<track.length-5;i++){
     const at=track[i]!,next=track[i+1]!
     // Orient balconies toward the bay on either leg of a hairpin.
@@ -133,18 +134,17 @@ export function hillside(group:T.Group,grid:T.PlaneGeometry,material:T.ShaderMat
         lamps.push(w,warm,power*.51)
       }
     }
-    if(i===nextLamp){
-      nextLamp+=2+Math.floor(lights()*2.4)
+    // One shaded head every 40 m, on the uphill side of the road.
+    if(i%4===1){
       const warm=.12+.74*lights()
       const power=.34+.69*lights()
       const y=grade(0,-.76)
-      block(0,y+.37,-.76,.043,.81,.043,steel)
-      block(0,y+.77,-.68,.055,.045,.21,steel)
-      block(0,y+.72,-.59,.16,.068,.14,0xffedbc,power,warm)
-      // Resolve the halo separately from the subpixel lantern housing.
-      points.push(X(0,-.51),y+.72,Z(0,-.51))
-      const reach=smoothstep(bankZ-at.z,245,500)
-      lamps.push(.57+.43*lights()+.24*reach,warm,power*(.52+.19*reach))
+      block(0,y+.37,-.76,.018,.79,.018,steel)
+      block(0,y+.76,-.67,.024,.023,.2,steel)
+      block(0,y+.75,-.56,.063,.033,.104,steel)
+      block(0,y+.727,-.56,.053,.016,.087,0xffedbc,power,warm)
+      points.push(X(0,-.53),y+.722,Z(0,-.53))
+      lamps.push(.28+.12*lights(),warm,power*.55)
     }
     // Irregular stands above the road. Leave the lower verge for house lots.
     if(rng()<.31){

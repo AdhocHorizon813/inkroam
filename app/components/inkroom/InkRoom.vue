@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { pageScrollTop, readingLine, scrollPageTo } from '~/utils/page-scroll'
+import { musicPlayerKey } from '~/utils/music-player'
+import RoomMusic from './RoomMusic.vue'
 import GlassRange from '../GlassRange.vue'
 import { locate, originOf, paginate, type Edition, type Place } from './pages'
 import type { createScene, CameraView } from './scene'
@@ -17,14 +19,18 @@ const overlay = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
 const shell = ref<HTMLElement>()
 const view = ref<CameraView>('room')
-const views = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
-const panel = ref<'clock'|'index'|'more'|null>(null)
+const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
+const player = inject(musicPlayerKey, null)
+const panel = ref<'clock'|'index'|'more'|'music'|null>(null)
 const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
 const page = ref(0), single = ref(false), size = ref(21)
 const minSize=14, maxSize=32
 const draftSize=ref(size.value)
 const svgBackground=ref(true)
 const setting=ref<Setting>('valley')
+const views=computed(()=>setting.value==='bay'
+  ? [{id:'harbour',text:'临江'} as const,...indoorViews]
+  : indoorViews)
 const requested=ref<Setting>()
 const sceneError=ref(false)
 const flying=ref(false)
@@ -70,7 +76,7 @@ function load() {
     if ([0,1,2].includes(s.level)) level.value=s.level
     svgBackground.value=s.svgBackground!==false
     if (Number.isInteger(s.size) && s.size>=minSize && s.size<=maxSize) draftSize.value=size.value=s.size
-    if (views.some(v=>v.id===s.view)) view.value=s.view
+    if (views.value.some(v=>v.id===s.view)) view.value=s.view
   } catch {}
 }
 function rustle() {
@@ -202,6 +208,7 @@ async function chooseSetting(id:Setting) {
     }
     if(await scene.changeRoom(source) && !session.signal.aborted) {
       setting.value=id
+      if(id!=='bay' && view.value==='harbour') view.value='room'
       store()
     }
   } catch {
@@ -318,7 +325,7 @@ function keyboard(e:KeyboardEvent) {
     return
   }
   if(e.key==='Tab') hidden.value=false
-  if(panel.value || flying.value) return
+  if(panel.value || flying.value || view.value==='harbour') return
   if(['ArrowLeft','PageUp','ArrowRight','PageDown'].includes(e.key)){
     e.preventDefault();turn(['ArrowLeft','PageUp'].includes(e.key)?-1:1)
   }
@@ -351,6 +358,7 @@ onMounted(async()=>{
       import('./scene'),
       loadSetting(setting.value).catch(()=>{
         setting.value='valley'
+        if(view.value==='harbour') view.value='room'
         sceneError.value=true
         return loadSetting('valley')
       }),
@@ -416,6 +424,13 @@ onBeforeUnmount(()=>{
             </span>
             <span>{{ time }}</span>
           </button>
+          <button v-if="player" class="ir-music-trigger" aria-label="音乐" title="音乐" :aria-expanded="panel==='music'"
+            :class="{ 'is-playing':player.showPause }" @click="openPanel('music')">
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <path d="M8 18V5l12-2v13M8 9l12-2"/>
+              <ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/>
+            </svg>
+          </button>
           <button type="button" class="ir-camera" aria-label="保存当前画面为 PNG" title="保存当前画面为 PNG (P)" aria-keyshortcuts="P"
             :disabled="capturing || busy || !!requested" @click="capture">
             <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
@@ -438,6 +453,9 @@ onBeforeUnmount(()=>{
           <div class="ir-options ir-rates" role="group" aria-label="时间流动速率">
             <button v-for="rate in rates" :key="rate" :aria-pressed="speed===rate" @click="clock.setSpeed(rate);store()">{{ rate }}×</button>
           </div>
+        </section>
+        <section v-else-if="panel==='music' && player" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel" aria-label="书房音乐">
+          <RoomMusic :player="player" />
         </section>
         <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
           <div class="ir-options ir-settings" role="group" aria-label="场景">
@@ -490,11 +508,13 @@ onBeforeUnmount(()=>{
         <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
       </div>
       <div v-else-if="ready" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
-        <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
-        <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
-        <button class="ir-count" aria-label="目录与跳页" aria-live="polite" :disabled="busy" @click="openPanel('index')">{{ first+1 }}{{ last>first+1?'–'+last:'' }} / {{ total }}</button>
-        <button aria-label="下一页" :disabled="last>=total || busy" @click="turn(1)">›</button>
-        <i />
+        <template v-if="view!=='harbour'">
+          <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
+          <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
+          <button class="ir-count" aria-label="目录与跳页" aria-live="polite" :disabled="busy" @click="openPanel('index')">{{ first+1 }}{{ last>first+1?'–'+last:'' }} / {{ total }}</button>
+          <button aria-label="下一页" :disabled="last>=total || busy" @click="turn(1)">›</button>
+          <i />
+        </template>
         <button v-for="entry in views" :key="entry.id" :disabled="busy" :aria-pressed="view===entry.id" @click="changeView(entry.id)">{{ entry.text }}</button>
       </div>
     </div>

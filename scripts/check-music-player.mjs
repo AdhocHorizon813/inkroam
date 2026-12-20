@@ -59,10 +59,13 @@ const modules = new Map([
   ['~/utils/music-tags', { readMusicTags: async () => tags }],
   ['~/utils/glass-surfaces', { vExperimentalGlass: {}, vGlassPresence: {} }],
   ['~/components/MusicArtwork.vue', { render: () => null }],
+  ['../MusicArtwork.vue', { render: () => null }],
+  ['../GlassRange.vue', passThrough],
   ['~/utils/local-music', library],
 ])
-const source = readFileSync('app/components/MusicPlayer.vue', 'utf8')
-const { descriptor, errors } = parse(source, { filename: 'MusicPlayer.vue' })
+function loadComponent(filename) {
+const source = readFileSync('app/components/' + filename, 'utf8')
+const { descriptor, errors } = parse(source, { filename })
 assert.deepEqual(errors, [])
 const component = compileScript(descriptor, { id: 'music', inlineTemplate: true })
 const compiled = ts.transpileModule(component.content, {
@@ -82,7 +85,11 @@ vm.runInNewContext(compiled, {
   HTMLElement: window.HTMLElement, Node: window.Node,
   requestAnimationFrame: window.requestAnimationFrame.bind(window),
   cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
-}, { filename: 'MusicPlayer.vue' })
+}, { filename })
+return { descriptor, component: exports.default }
+}
+const { descriptor, component: Player } = loadComponent('MusicPlayer.vue')
+const { component: RoomMusic } = loadComponent('inkroom/RoomMusic.vue')
 
 let loads = 0, plays = 0, pauses = 0, paused = true, rejectPlay = false
 Object.defineProperties(window.HTMLMediaElement.prototype, {
@@ -107,7 +114,7 @@ for (const method of ['addEventListener', 'removeEventListener']) {
 const { musicTracks, musicPreferences, musicTime, loadMusicForPlay, MUSIC_STORAGE_KEY } = music
 localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify({ track: musicTracks[1].id, volume: .2, playing: true, autoplay: true }))
 const host = document.body.appendChild(document.createElement('main'))
-const app = vue.createApp(exports.default)
+const app = vue.createApp(Player)
 app.component('GlassRange', passThrough)
 const find = selector => {
   const element = host.querySelector(selector)
@@ -290,7 +297,7 @@ async function checkPlayback() {
 async function checkReload() {
   deliverMetadata = false
   // A new instance restores imported tags from storage before the local track plays.
-  const reloaded = vue.createApp(exports.default)
+  const reloaded = vue.createApp(Player)
   reloaded.component('GlassRange', passThrough)
   try {
     reloaded.mount(host)
@@ -307,9 +314,52 @@ async function checkReload() {
   assert.equal(objectUrls.size, 0, 'Unmount releases cover and stalled metadata URLs')
 }
 
+async function checkRoomMusic() {
+  const key = 'inkroam-music-order-v1'
+  const old = musicTracks[1].id
+  const single = musicTracks.find(track => track.id === 'letters-under-the-eaves')
+  localStorage.setItem(key, JSON.stringify([old]))
+  localStorage.removeItem('inkroam-music-eaves-added')
+  const owner = vue.createApp(Player)
+  owner.component('GlassRange', passThrough)
+  const player = owner.mount(host)
+  const menu = vue.createApp(RoomMusic, { player })
+  const node = document.body.appendChild(document.createElement('section'))
+  try {
+    await settle()
+    menu.mount(node)
+    await settle()
+    const audio = find('audio')
+    const entries = node.querySelectorAll('.tracks button')
+    assert.equal(entries[0].title, musicTracks[1].title)
+    assert.equal(entries.length, 3, 'Keep the old selection, imported file and new single only')
+    await click([...entries].find(entry => entry.title === single.title))
+    assert.equal(audio.getAttribute('src'), null, 'Opening and selecting while paused must not load music')
+    await click(node.querySelector('.play'))
+    assert.equal(audio.getAttribute('src'), '/inkroam/audio/' + single.file)
+    const [seek, volume] = node.querySelectorAll('input')
+    audio.dispatchEvent(new window.Event('loadedmetadata'))
+    seek.value = '19'
+    volume.value = '0.42'
+    for (const el of [seek, volume]) el.dispatchEvent(new window.Event('input'))
+    await settle()
+    assert.equal(audio.currentTime, 19)
+    assert.equal(audio.volume, .42)
+    assert.equal(find('#music-progress').value, '19')
+    const before = pauses
+    menu.unmount()
+    assert.equal(pauses, before, 'Leaving the room preserves playback')
+    assert.equal(document.querySelectorAll('audio').length, 1)
+  } finally {
+    node.remove()
+    owner.unmount()
+  }
+}
+
 try {
   await checkPlayback()
   await checkReload()
+  await checkRoomMusic()
 } finally {
   await window.happyDOM.close()
 }
@@ -352,5 +402,5 @@ for (const style of descriptor.styles) {
     if (rule.selector.includes(':root')) assert(rule.selector.includes('.music-dock .dropdown-surface'), `Global root leak: ${rule.selector}`)
   })
 }
-assert.match(readFileSync('app/app.vue', 'utf8'), /<MusicPlayer\s*\/>/)
+assert.match(readFileSync('app/app.vue', 'utf8'), /<MusicPlayer ref="musicPlayer"\s*\/>/)
 console.log('PASS: no src/load/play on mount/open/paused selection; explicit play only, base path, resume, switching, rejection, volume, preference bounds, teardown and real assets. No browser playback or listening validation.')

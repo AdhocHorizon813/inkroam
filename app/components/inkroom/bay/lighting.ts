@@ -11,7 +11,7 @@ export function lighting(group:T.Group){
   const size=new T.Vector2()
   const uniforms={
     image:{value:frame.texture},depth:{value:frame.depthTexture},
-    invProjection:{value:new T.Matrix4()},pixels:{value:size},
+    logFar:{value:1},invProjection:{value:new T.Matrix4()},pixels:{value:size},
     reading:{value:0},night:{value:1},detail:{value:1},
   }
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -27,11 +27,12 @@ export function lighting(group:T.Group){
       uniform sampler2D image,depth;
       uniform vec2 pixels;
       uniform mat4 invProjection;
-      uniform float reading,night,detail;
+      uniform float reading,night,detail,logFar;
       vec3 positionAt(vec2 uv){
         float z=texture2D(depth,uv).r;
-        vec4 p=invProjection*vec4(vec3(uv,z)*2.-1.,1.);
-        return p.xyz/p.w;
+        // Invert Three's perspective log depth along the view-space ray.
+        vec3 ray=(invProjection*vec4(uv*2.-1.,0.,1.)).xyz;
+        return ray*((exp2(z*logFar)-1.)/-ray.z);
       }
       vec3 neighbor(vec3 p,vec2 offset){
         vec3 a=positionAt(st+offset)-p,b=p-positionAt(st-offset);
@@ -102,6 +103,7 @@ export function lighting(group:T.Group){
       }
       renderer.getDrawingBufferSize(size)
       frame.setSize(size.x,size.y)
+      uniforms.logFar.value=Math.log2(camera.far+1)
       uniforms.invProjection.value.copy(camera.projectionMatrixInverse)
       uniforms.reading.value=read
       renderer.setRenderTarget(frame)

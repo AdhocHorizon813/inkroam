@@ -1,7 +1,8 @@
 import * as T from 'three'
+import { bayFar, eyeY, floorY, surveyScale, unitsPerMetre } from './survey'
 
 // The flight camera borrows the renderer, never the reading position.
-export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:()=>boolean){
+export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:()=>boolean,fromHarbour=false){
   const life=new AbortController()
   const options={signal:life.signal}
   const keys=new Set<string>()
@@ -10,11 +11,17 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
   const direction=new T.Vector3()
   let look:{id:number;x:number;y:number}|undefined
   let yaw=0,pitch=-.04,dolly=0,changed=true
-  camera.position.set(0,2.5,5.7)
+  if(fromHarbour){
+    const angles=new T.Euler().setFromQuaternion(camera.quaternion,'YXZ')
+    yaw=angles.y
+    pitch=angles.x
+  }else{
+    camera.position.set(0,eyeY,5.7)
+    camera.fov=56
+  }
   camera.up.set(0,1,0)
   camera.near=.045
-  camera.far=1080
-  camera.fov=56
+  camera.far=bayFar
   camera.updateProjectionMatrix()
 
   function clear(){
@@ -78,8 +85,9 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
       pitch=T.MathUtils.clamp(pitch,-1.54,1.54)
       camera.rotation.set(pitch,yaw,0,'YXZ')
       const pos=camera.position
-      const inside=Math.abs(pos.x)<20 && pos.z>=-6.5 && pos.z<=45 && pos.y>-1.3 && pos.y<10.5
-      const speed=(inside?5:13)*(active('ShiftLeft') || active('ShiftRight')?3:1)
+      const inside=Math.abs(pos.x)<20 && pos.z>=-6.5 && pos.z<=45 && pos.y>floorY && pos.y<10.5
+      const boost=active('ShiftLeft') || active('ShiftRight')
+      const speed=inside ? unitsPerMetre*(boost?6:1.8) : surveyScale*(boost?30:4)
       const travel=dolly*(1-Math.exp(-12*dt))
       dolly=Math.abs(dolly-travel)<.001?0:dolly-travel
       direction.set(0,0,-1).applyQuaternion(camera.quaternion)
@@ -88,7 +96,7 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
       motion.y+=active('KeyE')-active('KeyQ')
       pos.addScaledVector(motion.normalize(),speed*dt).addScaledVector(direction,travel)
       // Keep the harbour in the frustum even when looking back from the hills.
-      const far=Math.max(1080,Math.ceil(pos.length()/200)*200+1000)
+      const far=Math.ceil(pos.length()/200)*200+bayFar
       if(camera.far!==far){
         camera.far=far
         camera.updateProjectionMatrix()

@@ -25,6 +25,15 @@ defineProps<{ trackId: string; src?: string }>()
           <path d="M66 228h188M66 242h158M66 256h172m-143-42 20-30 18 30m32-18h38" opacity=".32" />
           <circle cx="80" cy="86" r="2" /><circle cx="254" cy="80" r="2" />
         </template>
+        <template v-else-if="trackId === 'letters-under-the-eaves'">
+          <circle cx="221" cy="101" r="36" fill="currentColor" opacity=".12" />
+          <path d="M42 124q68-8 137-60 35 32 99 46M42 130q70-5 137-56 35 31 99 43M77 123v126M85 121v128M51 249h218" opacity=".7" />
+          <path d="M111 156v43m9-28v38m117-69v46m16-29v61M97 231h172" opacity=".35" />
+          <g transform="rotate(-9 177 206)" stroke-width="2">
+            <rect x="136" y="180" width="82" height="50" rx="3" fill="var(--paper)" />
+            <path d="m137 182 40 28 40-28m-80 46 29-25m51 25-29-25" />
+          </g>
+        </template>
         <template v-else>
           <circle cx="160" cy="160" r="83" opacity=".2" />
           <circle cx="160" cy="160" r="61" opacity=".3" />

@@ -1,5 +1,5 @@
 import { Vector3, Vector4, type PerspectiveCamera } from 'three'
-import { cols, flatLimit, H, rows, W, Z, type makeBook } from './book'
+import { cols, flatLimit, H, rows, W, type makeBook } from './book'
 import { WIDTH, type Edition } from './pages'
 
 type Book = ReturnType<typeof makeBook>
@@ -16,12 +16,13 @@ function print(overlay: HTMLElement, edition: Edition, index: number) {
 // both resting pages typeset even while a third sheet is travelling above.
 export function printSpread(overlay: HTMLElement, camera: PerspectiveCamera, book: Book,
   edition: Edition, width: number, height: number, indices: number[], turning = false) {
+  book.book.updateMatrixWorld()
   const pages = indices.map((n,side) => {
     const node = print(overlay,edition,n)
     if (!node) return
     const x = (side-1)*W, y = book.top(side)
-    const a = new Vector3(x,y,Z-H/2).project(camera)
-    const b = new Vector3(x+W,y,Z-H/2).project(camera)
+    const a = new Vector3(x,y,-H/2).applyMatrix4(book.book.matrixWorld).project(camera)
+    const b = new Vector3(x+W,y,-H/2).applyMatrix4(book.book.matrixWorld).project(camera)
     const left = (a.x+1)*width/2, top = (1-a.y)*height/2
     const scale = (b.x-a.x)*width/(2*WIDTH)
     node.style.clipPath=''
@@ -63,7 +64,7 @@ export function turnPrint(overlay: HTMLElement, camera: PerspectiveCamera, book:
   // CSS matrix3d accepts homogeneous coordinates. Derive its two basis
   // vectors from the same mesh vertices and camera as the WebGL page.
   function corner(i:number) {
-    const q=new Vector4(sheet.getX(i),sheet.getY(i),sheet.getZ(i)+Z,1)
+    const q=new Vector4(sheet.getX(i),sheet.getY(i),sheet.getZ(i),1).applyMatrix4(book.book.matrixWorld)
       .applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
     return new Vector4((q.x+q.w)*width/2,(q.w-q.y)*height/2,0,q.w)
   }
@@ -95,7 +96,7 @@ export function turnPrint(overlay: HTMLElement, camera: PerspectiveCamera, book:
       let min=Infinity, max=-Infinity, minY=0, maxY=0
       for (let col=0;col<=cols;col++) {
         const i=row*(cols+1)+col
-        point.set(sheet.getX(i),sheet.getY(i),sheet.getZ(i)+Z).project(camera)
+        point.set(sheet.getX(i),sheet.getY(i),sheet.getZ(i)).applyMatrix4(book.book.matrixWorld).project(camera)
         if (point.x<min) { min=point.x; minY=point.y }
         if (point.x>max) { max=point.x; maxY=point.y }
       }

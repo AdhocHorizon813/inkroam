@@ -22,6 +22,7 @@ const shader = {
       vec3 n=vec3(0.,1.,0.);
       ${castCoordinates}
       gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      #include <logdepthbuf_vertex>
     }`,
   fragmentShader:`
     ${shadowFragment}
@@ -33,6 +34,7 @@ const shader = {
     varying vec3 world;
     float grainHash(vec2 p){return fract(sin(dot(p,vec2(37.1,115.3)))*4197.887);}
     void main(){
+      #include <logdepthbuf_fragment>
       vec2 board=vec2(world.x*2.65,world.z*.34);
       board.y+=grainHash(vec2(floor(board.x),1.));
       vec2 edge=.5-abs(fract(board)-.5);

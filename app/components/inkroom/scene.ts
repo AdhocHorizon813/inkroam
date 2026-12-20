@@ -3,10 +3,11 @@ import { H, W, Z, makeBook } from './book'
 import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
+import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
 import type { fly } from './bay/flight'
 import type { SettingSource } from './settings'
 
-export type CameraView = 'room' | 'desk' | 'read'
+export type CameraView = 'harbour' | 'room' | 'desk' | 'read'
 type Callbacks = {
   clock: (stamp:number) => void
   changed: (page:number, single:boolean) => void
@@ -50,7 +51,7 @@ function buildRoom(source:SettingSource) {
 }
 
 export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks, source:SettingSource) {
-  const renderer=new T.WebGLRenderer({ canvas, antialias:true, powerPreference:'low-power' })
+  const renderer=new T.WebGLRenderer({ canvas, antialias:true, logarithmicDepthBuffer:true, powerPreference:'low-power' })
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false
@@ -121,13 +122,15 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     const narrow=env.id==='city' ? T.MathUtils.smoothstep(1.55-ratio,0,1.12) : 0
     let fov=view==='room'?46+11*narrow:view==='desk'?40:31
     const k=Math.tan(fov*Math.PI/360)
+    const scale=env.id==='bay' ? .28*unitsPerMetre/W : 1
+    book?.book.scale.setScalar(scale)
     const x=single?(page%2?1:-1)*W/2:0
     const marginY=Math.max(.53,1-128/h)
     const distance=Math.max(H/marginY,(single?W:W*2)/(ratio*.946))/(2*k)
-    const eye=view==='read'?new T.Vector3(x,.17+distance,Z)
+    const eye=view==='read'?new T.Vector3(x*scale,(.17+distance)*scale,Z)
       :view==='desk'?new T.Vector3(0,2.72,2.85).multiplyScalar(Math.max(1,1.22/ratio))
       :new T.Vector3(-.1,2.28,5.18+Math.max(0,1.1-ratio)*2.85)
-    const look=view==='read'?new T.Vector3(x,.15,Z)
+    const look=view==='read'?new T.Vector3(x*scale,.15*scale,Z)
       :view==='desk'?new T.Vector3(0,.12,.39)
       :new T.Vector3(-.1,1.015,-.72)
     if(env.id==='city' && view==='room') {
@@ -136,17 +139,26 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }
     if(env.id==='bay' && view==='room') {
       const portrait=T.MathUtils.smoothstep(1.48-ratio,0,1.08)
-      const depth=38-portrait*26
+      const depth=eyeZ-portrait*26
       const framedHeight=T.MathUtils.clamp(47/ratio,23.35,28)-portrait*12
       fov=2*Math.atan(framedHeight/(2*(depth+6.5)))*180/Math.PI
-      eye.set(0,2.35,depth)
-      look.set(0,2.35-portrait*.78,0)
+      eye.set(0,eyeY,depth)
+      look.set(0,eyeY-portrait*.78,0)
     }
-    camera.far=env.id==='bay'?1080:env.id==='city'?86:45
+    if(env.id==='bay' && view==='harbour') {
+      // Frame the wheel and the eastern tower from 13 m above the channel.
+      // The exterior survey is scaled around the study's original eye.
+      const origin=new T.Vector3(0,eyeY,eyeZ)
+      const halfHeight=T.MathUtils.clamp(.54/ratio,.345,.72)
+      fov=2*Math.atan(halfHeight)*180/Math.PI
+      eye.set(22,waterLevel+1.3,-51).sub(origin).multiplyScalar(surveyScale).add(origin)
+      look.set(16,waterLevel+1.3+120*halfHeight*.19,-171).sub(origin).multiplyScalar(surveyScale).add(origin)
+    }
+    camera.far=env.id==='bay'?bayFar:env.id==='city'?86:45
     // A long dolly needs more time close to the desk, where parallax is strongest.
     if(env.id==='bay' && (fromEye.z>8 || eye.z>8)) {
       const a=fromEye.z+2, b=eye.z+2
-      if(t>0 && t<1 && Math.abs(a-b)>.01) t=(a*Math.pow(b/a,t)-a)/(b-a)
+      if(t>0 && t<1 && a>0 && b>0 && Math.abs(a-b)>.01) t=(a*Math.pow(b/a,t)-a)/(b-a)
     }
     target.lerpVectors(fromTarget,look,t)
     camera.position.lerpVectors(fromEye,eye,t)
@@ -154,7 +166,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     camera.fov=T.MathUtils.lerp(fromFov,fov,t)
     // Keep the horizon level with an off-axis eye. Ease back to the
     // overhead orientation as the camera approaches the book's normal.
-    camera.up.set(env.id==='city' ? (target.x-camera.position.x)/Math.max(1,camera.position.z-target.z) : 0,env.id==='bay'?1:0,-1)
+    camera.up.set(env.id==='city' ? (target.x-camera.position.x)/Math.max(1,camera.position.z-target.z) : 0,env.id==='bay'?1:0,view==='harbour'?0:-1)
     camera.lookAt(target)
     camera.updateProjectionMatrix()
     baseRotation.copy(camera.quaternion)
@@ -184,7 +196,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       hide()
       read=0
       book?.view(0,false)
-      flight=env.fly(canvas,camera,cb.blocked)
+      flight=env.fly(canvas,camera,cb.blocked,view==='harbour')
       dirty=true
       renderer.shadowMap.needsUpdate=true
     }else if(!enabled && flight){
@@ -301,6 +313,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       const previous=env
       yaw=pitch=0
       env=next
+      if(env.id!=='bay' && view==='harbour') view='room'
       next=undefined
       scene.add(env.group)
       disposeRoom(previous.group)
@@ -464,6 +477,9 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     },
     camera(v:CameraView,instant=false) {
       if(flight || drag || motion) return
+      if(v==='harbour' && env.id!=='bay') v='room'
+      // Cut across the window instead of dollying through the desk and the quay.
+      if(view!==v && (v==='harbour' || view==='harbour')) instant=true
       recenter()
       if(instant) yaw=pitch=0
       view=v;refresh(instant)

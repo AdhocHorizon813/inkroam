@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import MusicPlayer from '~/components/MusicPlayer.vue'
+import { musicPlayerKey, type PlayerControls } from '~/utils/music-player'
 import { vExperimentalGlass } from '~/utils/glass-surfaces'
 import { usePageScrollable } from '~/composables/usePageScrollable'
 import { leaveReadingPosition, onPageScroll, pageScrollTop, rememberScrollPosition, resolvePageScroller, scrollPageTo } from '~/utils/page-scroll'
@@ -10,6 +12,9 @@ import DepthReceivers from '~/components/DepthReceivers.vue'
 import QuickRadialMenu from '~/components/QuickRadialMenu.vue'
 import NavDepthLight from '~/components/NavDepthLight.vue'
 import ExperimentalGlass from '~/components/ExperimentalGlass.client.vue'
+
+const musicPlayer = useTemplateRef<PlayerControls>('musicPlayer')
+provide(musicPlayerKey, musicPlayer)
 
 // Start the opt-in import alongside hydration. The adapter reuses this module
 // and remains the sole owner of DOM work and engine error handling.
@@ -253,7 +258,7 @@ useHead(() => ({
     <PageScrollbar />
   </div>
   <AppearancePanel />
-  <MusicPlayer />
+  <MusicPlayer ref="musicPlayer" />
   <QuickRadialMenu />
   <ExperimentalGlass />
 </template>

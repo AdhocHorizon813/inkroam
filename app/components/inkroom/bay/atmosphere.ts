@@ -132,15 +132,16 @@ export const atmosphere=`
   }
 
   vec3 sky(vec3 ray){
-    vec2 dir=vec2(atan(ray.x,-ray.z),ray.y);
+    // Project the visible hemisphere continuously, including the pole.
+    vec2 dir=ray.xz/max(.5,1.+ray.y);
     float mu=clamp(dot(ray,solar),-1.,1.);
     vec3 haze=clearSky(ray,mu);
     vec3 col=haze;
     float lunar=smoothstep(.65,.99,night);
     float radius=length(ray-moon);
-    vec2 grid=dir*435.;
+    vec2 grid=dir*550.;
     float stars=smoothstep(.992,1.,hash(floor(grid)))*exp(-24.*dot(fract(grid)-.5,fract(grid)-.5));
-    col+=lunar*vec3(.56,.76,1.)*(.26*stars*smoothstep(.02,.14,dir.y)+.125*exp(-radius*45.)
+    col+=lunar*vec3(.56,.76,1.)*(.26*stars*smoothstep(.02,.14,ray.y)+.125*exp(-radius*45.)
       +1.6*(1.-smoothstep(.0067,.0074,radius)));
     col+=sunlightAt(.15,solar.y)*12.*(1.-smoothstep(.0044,.0051,length(ray-solar)));
     vec3 radiance=cloudLight(lunar);

@@ -5,6 +5,7 @@ import * as T from 'three'
 // too so the back of the indoor frustum never shades a building behind it.
 export const shadowVertex=`
   #include <common>
+  #include <logdepthbuf_pars_vertex>
   #include <shadowmap_pars_vertex>
 `
 export const castCoordinates=`
@@ -14,6 +15,7 @@ export const castCoordinates=`
 `
 export const shadowFragment=`
   #include <common>
+  #include <logdepthbuf_pars_fragment>
   #include <packing>
   #include <shadowmap_pars_fragment>
   float sunlight(){

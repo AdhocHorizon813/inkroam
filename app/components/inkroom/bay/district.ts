@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { BayWeather } from './valley-clouds'
 import { hinterland } from './highlands'
-import { bankZ, waterLevel } from './survey'
+import { surveyGLSL, bankZ, waterLevel } from './survey'
 import { shadowFragment, shadowVertex, castCoordinates, receiveSun } from './shadows'
 
 // Same material order as scripts/art/bay.py. Intensities below are in linear space.
@@ -11,15 +11,43 @@ const palette=[0x506175,0x92a1aa,0xe7d4ad,0x273748,0xad3419,
   0xa5a49b,0x454a50,0x486247,0x345337,0x476a46,0x587444,
   0xad6a4d,0xdbc2a0,0xae8154,0x338989,0x445167,
   0xffb467,0xf49c62,0xccddff,0xffe1be,0xa6b0d4,0xffb262,
-  0xffce8c,0xb1e5e6,0x67b8fd,0xffc780,0x8bceff,0xffac52]
+  0xffce8c,0xb1e5e6,0x67b8fd,0xffc780,0xffd6a4,0xffac52]
 
 const emission=[
   0,0,0,0,0, 0,0,0,0,0,
   .53,.48,.81,1.1,1.72,.71,.74, // legacy lamps and markers
   0,0,0,0,0,0, 0,0,0,0,0,
   .93,.24,1.04,.92,.32,1.52,     // apartments, offices, retail
-  .97,.87,.84,1.38,1.05,1.2,    // crowns, arches, deck, piers
+  .97,.87,.84,1.38,1.05,1.2,    // crowns, arches, street lamps, piers
 ]
+
+// Rasterise lamp footprints once in the same plan as the packed survey.
+// Keeping these attached to their actual heads avoids camera-relative strips
+// and thousands of point lights. Bridge heads light the deck, not the water.
+function streetLighting(records:Int16Array){
+  const size=2048,texels=size/256
+  const pixels=new Uint8Array(size*size)
+  for(let i=0;i<records.length;i+=8){
+    if(records[i]!==((38<<8)|2))continue
+    const u=size/2+(records[i+1]!+records[i+4]!)*texels/512
+    const v=size/2+(records[i+2]!+records[i+5]!)*texels/512
+    const radius=texels*.93
+    for(let y=Math.floor(v-radius);y<v+radius;y++){
+      for(let x=Math.floor(u-radius);x<u+radius;x++){
+        const d2=((x+.5-u)**2+(y+.5-v)**2)/(radius*radius)
+        if(d2>=1)continue
+        const j=y*size+x
+        pixels[j]=Math.min(255,pixels[j]!+Math.round(255*(1-d2)**2/(1+3*d2)))
+      }
+    }
+  }
+  const map=new T.DataTexture(pixels,size,size,T.RedFormat)
+  map.magFilter=T.LinearFilter
+  map.minFilter=T.LinearMipmapLinearFilter
+  map.generateMipmaps=true
+  map.needsUpdate=true
+  return map
+}
 
 function chamferedBox(){
   const points=new T.Shape()
@@ -40,15 +68,18 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
     const k=records[i]!&255
     counts[k]=counts[k]!+1
   }
+  const pools=streetLighting(records)
   const material=new T.ShaderMaterial({
-    uniforms:{night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission}},
+    uniforms:{night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
     vertexShader:`
       ${shadowVertex}
+      ${surveyGLSL}
       centroid varying vec3 world,albedo,n;
-      varying vec2 fixture;
+      flat varying vec2 fixture;
       attribute float surfaceId;
       #ifndef USE_INSTANCING
         attribute vec3 pigment;
+        attribute float stripSeed;
       #endif
       void main(){
         #ifdef USE_INSTANCING
@@ -61,24 +92,31 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
         world=(m*vec4(position,1.)).xyz;
         n=normalize(transpose(inverse(mat3(m)))*normal);
         ${castCoordinates}
-        float seed=0.;
+        float seed;
         #ifdef USE_INSTANCING
           vec3 site=instanceMatrix[3].xyz;
           seed=fract(dot(fract(site*vec3(.1031,.11369,.13787)),vec3(13.71,57.37,29.74)));
+        #else
+          seed=stripSeed;
         #endif
         fixture=vec2(surfaceId,seed);
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+        #include <logdepthbuf_vertex>
+        world=surveyPoint(world);
       }`,
     fragmentShader:`
       ${shadowFragment}
+      ${surveyGLSL}
       centroid varying vec3 world,albedo,n;
-      varying vec2 fixture;
+      flat varying vec2 fixture;
       uniform float night;
+      uniform sampler2D pools;
       uniform vec3 solar;
       uniform float emission[${emission.length}];
       uniform vec3 horizon,sunDir,sunLight,skyLight;
       void main(){
-        vec3 v=normalize(cameraPosition-world);
+        #include <logdepthbuf_fragment>
+        vec3 v=normalize(surveyPoint(cameraPosition)-world);
         // Subpixel cables can extrapolate the normal outside the triangle
         // under MSAA. Bound the specular lobe before it reaches the HDR mips.
         vec3 normalDir=n*inversesqrt(max(dot(n,n),.000001));
@@ -86,7 +124,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float h=clamp((world.y-(${waterLevel}))*.15,0.,1.);
-        float haze=smoothstep(139.,355.,length(cameraPosition-world));
+        float haze=smoothstep(139.,355.,length(surveyPoint(cameraPosition)-world));
         vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.029,.044,.122),night);
         vec3 diffuse=(albedo*(.18+.31*h)*skyLight+(.017+.24*glass)*sky)*(1.-night*.82);
         diffuse+=sunLight*sun*(albedo*2.3+reflection*(1.-.92*abs(normalDir.y)));
@@ -123,6 +161,9 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
             gate=smoothstep(.025,.52,night);
             float pier=smoothstep(.22,.94,cos(world.x*.36));
             light=2.2+2.9*pier;
+          }else if(id==38){
+            light=3.5;
+            gate=smoothstep(.05,.6,night);
           }else if(id>=37){
             gate=smoothstep(.055,.68,night);
           }else if(id==33){
@@ -132,9 +173,11 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
           if(id==12)lamp=mix(vec3(1.,.56,.22),vec3(.84,.88,1.),.5+.5*sin(world.x*.18));
           color=mix(diffuse,lamp*light,gate);
         }
-        float ground=exp(-max(0.,world.y-(${waterLevel}))*.78);
-        vec3 quay=mix(vec3(1.,.46,.18),vec3(.32,.45,1.),.5+.5*sin(world.x*.143));
-        color+=night*ground*quay*(.029+.027*cos(world.x*.78));
+        if((id==17 || id==18 || id==19) && normalDir.y>.6){
+          vec2 uv=vec2(.5)+vec2(world.x,${bankZ}.-world.z)/512.;
+          float pool=texture2D(pools,uv).r;
+          color+=smoothstep(.05,.6,night)*vec3(.19,.114,.054)*pool;
+        }
         color=mix(color,sky,.003+haze*haze*.245);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
@@ -163,6 +206,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
   const points=new Float32Array(counts[3]!*6)
   const pigment=new Float32Array(points.length)
   const ids=new Float32Array(counts[3]!*2)
+  const seeds=new Float32Array(ids.length)
+  let stripSeed=0
   const faces:number[]=[]
   const paint=palette.map(value=>new T.Color(value))
   const m=new T.Matrix4(),q=new T.Quaternion(),origin=new T.Vector3(),end=new T.Vector3()
@@ -182,6 +227,9 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
       paint[id]!.toArray(pigment,v*3)
       paint[id]!.toArray(pigment,v*3+3)
       ids[v]=ids[v+1]=id
+      // Both triangles of each window share a single occupancy state.
+      if(records[i+7])stripSeed=(j*.61803398875)%1
+      seeds[v]=seeds[v+1]=stripSeed
       if(!records[i+7])faces.push(v-2,v-1,v+1,v-2,v+1,v)
       continue
     }
@@ -207,7 +255,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
   surface.setAttribute('position',new T.BufferAttribute(points,3))
   surface.setAttribute('pigment',new T.BufferAttribute(pigment,3))
   surface.setAttribute('surfaceId',new T.BufferAttribute(ids,1))
+  surface.setAttribute('stripSeed',new T.BufferAttribute(seeds,1))
   surface.setIndex(faces)
   surface.computeVertexNormals()
-  place(new T.Mesh(surface,material))
+  place(new T.Mesh(surface,material)).userData.disposeRoom=()=>pools.dispose()
 }

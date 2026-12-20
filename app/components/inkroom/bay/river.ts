@@ -2,7 +2,8 @@ import * as T from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { shadowVertex, castCoordinates, shadowFragment, receiveSun } from './shadows'
 
-import { bankZ, channelZ, nearZ, waterLevel } from './survey'
+import { fleet } from './vessels'
+import { bankZ, surveyGLSL, nearZ, waterLevel } from './survey'
 
 const water={
   name:'Estuary',
@@ -23,9 +24,12 @@ const water={
       ${castCoordinates}
       reflected=textureMatrix*vec4(position,1.);
       gl_Position=projectionMatrix*viewMatrix*worldPosition;
+      #include <logdepthbuf_vertex>
     }`,
   fragmentShader:`
     ${shadowFragment}
+    ${surveyGLSL}
+    uniform vec4 wakes[FLEET_SIZE];
     varying vec4 reflected;
     varying vec3 world;
     uniform sampler2D tDiffuse,offices,litOffices,bridge,lamps;
@@ -39,7 +43,7 @@ const water={
     vec3 baked(vec3 ray,vec2 ripple){
       vec2 dir=ray.xy/-min(ray.z,-.001);
       // Project the reflected ray into the Blender plates at the quay.
-      vec2 uv=vec2(.5)+vec2(dir.x,(-dir.y-(cameraPosition.y-(${waterLevel})+7.95)/178.)*5.333)*(34./36.)+ripple;
+      vec2 uv=vec2(.5)+vec2(dir.x,(-dir.y-(surveyPoint(cameraPosition).y-(${waterLevel})+7.95)/178.)*5.333)*(34./36.)+ripple;
       vec3 sky=mix(sqrt(horizon)*.84,vec3(.02,.085,.18),night);
       vec4 bank=mix(texture2D(offices,uv),texture2D(litOffices,uv),night);
       vec4 span=mix(texture2D(bridge,uv),texture2D(lamps,uv),night);
@@ -48,15 +52,26 @@ const water={
       return c*c*mix(skyLight*.7+sunLight*.3,vec3(1.),night);
     }
     void main(){
+      #include <logdepthbuf_fragment>
       vec3 ray=normalize(world-cameraPosition);
-      vec2 p=world.xz;
+      vec2 p=surveyPoint(world).xz;
       vec2 swell=slope(p,vec2(.43,.9),3.3,1.2)+slope(p,vec2(-.35,.94),2.76,1.65);
       vec2 chop=slope(p+swell*.095,vec2(.62,.78),1.27,2.4)+slope(p,vec2(-.94,.34),.69,2.91);
       vec2 micro=slope(p+chop*.05,vec2(.95,-.3),.31,3.13)+slope(p,vec2(.88,.47),.184,-4.);
       vec2 wave=swell*.58+chop*.48+micro*.36;
-      float x=world.x-(mod(seconds*.72+250.,484.)-242.);
-      float wake=abs(world.z-float(${channelZ}))+.16*x;
-      if(x<0.)wave.y+=exp(-abs(wake)*3.+x*.22)*sin(wake*11.);
+      float foam=0.;
+      for(int i=0;i<FLEET_SIZE;i++){
+        vec4 boat=wakes[i];
+        vec2 d=(p-boat.xy)/boat.w;
+        float aft=-d.x*boat.z;
+        if(aft<-.45 || aft>6.)continue;
+        float arm=abs(d.y)-.235*(aft+.45);
+        float chopLine=arm+.013*micro.x;
+        float crest=exp(-abs(chopLine)*29.-max(0.,aft)*.62);
+        float screw=exp(-abs(d.y)*9.-abs(aft-.5)*1.6)*smoothstep(.38,.55,aft);
+        wave.y+=crest*cos(arm*105.)*1.21+screw*micro.y;
+        foam+=(crest*.55+screw)*(.68+.22*micro.x+.15*chop.y);
+      }
       vec3 n=normalize(vec3(wave.x*.043,1.,wave.y*.034));
       vec2 ripple=vec2(.0028,.018)*wave;
       ripple+=night*vec2(.0016,.016)*(chop+.58*micro);
@@ -84,13 +99,14 @@ const water={
       float sun=pow(clamp(dot(reflect(ray,n),sunDir),0.,1.),710.)*visible;
       vec3 col=mix(body,mirror*(.86-.08*night),.18+.69*fresnel)+sunLight*sun*1.1;
       col+=night*vec3(.005,.006,.017)*(.85+.27*wave.y);
-      col+=vec3(.14,.29,.32)*exp(-abs(wake)*4.+min(x,0.)*.32)*step(x,0.);
+      col+=mix(vec3(.32,.46,.5)*skyLight,vec3(.027,.046,.069),night)*foam;
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`,
 }
 
 export function river(group:T.Group,state:Record<string,T.IUniform>){
+  const {wakes,sail}=fleet(group)
   const plane=new Reflector(new T.PlaneGeometry(2100,nearZ-bankZ+24),{
     shader:water,textureWidth:1024,textureHeight:512,clipBias:.0001,multisample:0,
   })
@@ -98,11 +114,14 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   plane.position.set(0,waterLevel,(bankZ+nearZ-24)/2)
   receiveSun(plane)
   const uniforms=(plane.material as T.ShaderMaterial).uniforms
+  const material=plane.material as T.ShaderMaterial
+  material.defines.FLEET_SIZE=wakes.length
+  uniforms.wakes={value:wakes}
   for(const key of Object.keys(state))if(key in uniforms)uniforms[key]=state[key]!
   const render=plane.onBeforeRender
   const target=plane.getRenderTarget()
   plane.onBeforeRender=function(renderer,scene,camera,geometry,material,drawGroup){
-    if(camera.position.y<=plane.position.y || !uniforms.detail!.value)return
+    if(camera.position.y<=plane.matrixWorld.elements[13]! || !uniforms.detail!.value)return
     const aspect=(camera as T.PerspectiveCamera).aspect
     const size=uniforms.detail!.value===2?2560:1280
     target.setSize(Math.round(size*Math.min(aspect,1)),Math.round(size/Math.max(aspect,1)))
@@ -110,27 +129,5 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   }
   plane.userData.disposeRoom=()=>target.dispose()
   group.add(plane)
-  const ferry=new T.Group()
-  const part=(w:number,h:number,d:number,y:number,color:number)=>{
-    const body=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}))
-    body.position.y=y
-    body.castShadow=body.receiveShadow=true
-    ferry.add(body)
-    return body
-  }
-  part(1.82,.19,.54,.078,0x142739)
-  part(1.23,.25,.45,.29,0xe5dac5)
-  const cabins=part(1.14,.128,.46,.3,0x243441)
-  part(1.44,.044,.51,.43,0x717882)
-  for(let i=-3;i<=3;i++)part(.035,.132,.468,.3,0x273246).position.x=i*.15
-  part(.48,.13,.38,.51,0xfaf1d8).position.x=.29
-  part(.51,.085,.39,.53,0x263b4a).position.x=.29
-  part(.59,.035,.43,.59,0xe9ece6).position.x=.29
-  const rail=part(1.68,.024,.55,.182,0xd9c3a4)
-  group.add(ferry)
-  return (seconds:number,night:number)=>{
-    ferry.position.set((seconds*.72+250)%484-242,waterLevel,channelZ)
-    rail.material.emissive.setHex(0xffd08d).multiplyScalar(night*1.9)
-    cabins.material.emissive.setHex(0xffb454).multiplyScalar(night*1.6)
-  }
+  return sail
 }

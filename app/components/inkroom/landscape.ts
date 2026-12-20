@@ -73,9 +73,20 @@ export function landscape(scene: T.Group) {
   }
   const sky = new T.Mesh(new T.PlaneGeometry(38, 19), new T.ShaderMaterial({
     uniforms: { topColor: { value: new T.Color() }, horizon: { value: new T.Color() }, sun: { value: new T.Vector2() }, strength: { value: 1 } },
-    vertexShader: 'varying vec2 p; void main(){p=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec2 p; uniform vec3 topColor,horizon; uniform vec2 sun; uniform float strength;
+    vertexShader: `
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 p;
       void main(){
+        p=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader: `
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 p; uniform vec3 topColor,horizon; uniform vec2 sun; uniform float strength;
+      void main(){
+        #include <logdepthbuf_fragment>
         float d=length((p-sun)*vec2(2.,1.));
         vec3 c=mix(horizon,topColor,smoothstep(.418,.717,p.y));
         c+=vec3(1.,.65,.24)*strength*(exp(-16.*d)*.53+2.*(1.-smoothstep(.016,.0175,d)));

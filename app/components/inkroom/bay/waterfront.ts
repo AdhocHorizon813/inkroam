@@ -5,6 +5,7 @@ import { atmosphere, cloudNoise } from './atmosphere'
 import { valleyClouds } from './valley-clouds'
 import { district } from './district'
 import { observationWheel } from './observation-wheel'
+import { eyeY, eyeZ, surveyScale } from './survey'
 import { river } from './river'
 import { shadowSize } from './shadows'
 
@@ -39,6 +40,8 @@ export function waterfront(group:T.Group,shore:Shore) {
     weather:{value:cloudNoise()},seconds:{value:0},
   }
   const exterior=new T.Group()
+  exterior.scale.setScalar(surveyScale)
+  exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
   const panel=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
     uniforms,fragmentShader,side:T.BackSide,depthWrite:false,
@@ -68,11 +71,13 @@ export function waterfront(group:T.Group,shore:Shore) {
   const key=new T.DirectionalLight(0xffffff,0)
   key.castShadow=true
   key.target.position.set(0,0,-141)
-  Object.assign(key.shadow.camera,{left:-121,right:121,top:121,bottom:-121,near:.1,far:356})
+  const radius=121*surveyScale
+  Object.assign(key.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:356*surveyScale})
   key.shadow.bias=-.00012
-  key.shadow.normalBias=.023
+  key.shadow.normalBias=.023*surveyScale
   key.shadow.autoUpdate=false
-  group.add(key,key.target)
+  key.shadow.camera.updateProjectionMatrix()
+  exterior.add(key,key.target)
   return {
     radiance:uniforms.litOffices.value,
     quality(level:number){

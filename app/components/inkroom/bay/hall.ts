@@ -4,6 +4,7 @@ import { paint, random, timber } from '../landscape'
 import { oakFloor } from './floor'
 import { lighting } from './lighting'
 import { shadowSize } from './shadows'
+import { floorY, surveyScale, waterLevel, eyeY } from './survey'
 import { waterfront } from './waterfront'
 
 import type { Shore } from './shore'
@@ -13,7 +14,7 @@ export { loadShore } from './shore'
 export function hall(group:T.Group,shore:Shore) {
   const light=lighting(group)
   const bay=waterfront(group,shore)
-  const floorY=-1.55, ceilingY=10.7
+  const ceilingY=10.7
   const height=ceilingY-floorY, middle=(floorY+ceilingY)/2
   const floor=oakFloor(group,bay.radiance,floorY,ceilingY)
   const rng=random(8721)
@@ -107,12 +108,18 @@ export function hall(group:T.Group,shore:Shore) {
   }
   // The reverse view from the river exposes the back wall and the floors below.
   box(0,middle,45.42,42,height,.16,ceiling)
-  box(0,floorY-3,19.45,42,5.98,52,ebony)
+  // Carry the study down to the near quay, including the reverse view in flight.
+  const bottom=eyeY+(waterLevel-eyeY)*surveyScale
+  box(0,(floorY+bottom)/2-.01,19.45,42,floorY-bottom,52,ebony)
+  for(let y=floorY-1;y>bottom+7;y-=8.4){
+    box(0,y,19.45,42.4,.42,52.4,bronze)
+    box(0,y-3.5,19.45,42.08,6.3,52.08,finishInset)
+  }
   for(const side of [-1,1]){
     box(side*20.98,middle,19.45,.4,height+.2,52,ebony)
     for(let i=0;i<6;i++){
       const z=-4.2+i*3.5
-      box(side*20.36,-.85,z,1,1.4,3.46,ebony)
+      box(side*20.36,(floorY-.15)/2,z,1,-.15-floorY,3.46,ebony)
       box(side*20.4,(ceilingY-.15)/2,z-1.72,.88,ceilingY+.15,.085,black)
       for(let row=0;row<10;row++){
         const y=-.15+row*1.07
@@ -142,12 +149,12 @@ export function hall(group:T.Group,shore:Shore) {
   for(const side of [-1,1]) {
     for(const z of [-1.6,1.6]){
       const x=side*2.86
-      lathe(x,-.99,z,.118,.074,1.12,ebony)
-      lathe(x,-1.495,z,.078,.074,.11,brass)
+      lathe(x,(floorY-.32)/2,z,.118,.074,-floorY-.54,ebony)
+      lathe(x,floorY+.055,z,.078,.074,.11,brass)
     }
     box(side*1.84,-.34,1.79,2.17,.22,.07,walnut,.01)
     box(side*1.84,-.33,1.85,.43,.038,.048,brass,.01)
-    for(const z of [2.07,2.92]) rod([side*.63,-1.55,z],[side*.53,-.62,z===2.07?2.17:2.83],.043,black)
+    for(const z of [2.07,2.92]) rod([side*.63,floorY,z],[side*.53,-.62,z===2.07?2.17:2.83],.043,black)
     rod([side*.53,-.69,2.83],[side*.55,.51,3.08],.055,walnut)
     rod([side*.54,-.67,2.18],[side*.54,-.25,2.16],.034,black)
     box(side*.54,-.245,2.56,.115,.088,.99,walnut,.032)
@@ -162,6 +169,8 @@ export function hall(group:T.Group,shore:Shore) {
   }
   back.computeVertexNormals()
   mesh(back,leather,0,.095,3.06)
+  // Scale the small desktop items about their own contact points.
+  const firstProp=group.children.length
   for(let i=0;i<3;i++){
     const cover=[linen,leather,black][i]!
     const x=-2.28+i*.055,y=.112+i*.22
@@ -170,6 +179,15 @@ export function hall(group:T.Group,shore:Shore) {
     box(x,y,-.295,1.12,.21,.055,cover,.024)
     for(const v of [-1,1])box(x+v*.423,y,-.264,.018,.162,.008,brass)
   }
+  function shrink(start:number,x:number,z:number,factor:number){
+    const pivot=new T.Vector3(x,0,z)
+    for(const part of group.children.slice(start)){
+      part.position.sub(pivot).multiplyScalar(factor).add(pivot)
+      part.scale.multiplyScalar(factor)
+    }
+  }
+  shrink(firstProp,-1.52,-.65,.63)
+  const cup=group.children.length
   const ceramic=finish(0x57706c,.23)
   ceramic.envMap=probe
   polished.push(ceramic)
@@ -178,8 +196,11 @@ export function hall(group:T.Group,shore:Shore) {
   lathe(-1.97,.401,.54,.235,.235,.005,finish(0x301608,.15))
   mesh(new T.TorusGeometry(.242,.012,10,44),brass,-1.97,.4,.54).rotation.x=Math.PI/2
   mesh(new T.TorusGeometry(.114,.024,12,32),ceramic,-2.204,.24,.54)
+  shrink(cup,-1.26,.57,.56)
+  const pen=group.children.length
   rod([1.59,.034,.28],[1.82,.034,1.29],.033,black)
   rod([1.58,.034,.23],[1.61,.034,.36],.034,brass)
+  shrink(pen,1.14,.5,.34)
   lathe(2.26,.07,-.76,.346,.397,.133,enamel)
   lathe(2.26,.145,-.76,.16,.26,.05,brass)
   rod([2.26,.16,-.76],[2.63,1.13,-.92],.049,black)
