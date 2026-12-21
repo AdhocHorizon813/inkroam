@@ -135,7 +135,7 @@ export const atmosphere=`
     // Project the visible hemisphere continuously, including the pole.
     vec2 dir=ray.xz/max(.5,1.+ray.y);
     float mu=clamp(dot(ray,solar),-1.,1.);
-    vec3 haze=clearSky(ray,mu);
+    vec3 haze=airDepth>.5 ? clearSky(ray,mu) : mix(horizon,topSky,smoothstep(0.,.58,ray.y));
     vec3 col=haze;
     float lunar=smoothstep(.65,.99,night);
     float radius=length(ray-moon);

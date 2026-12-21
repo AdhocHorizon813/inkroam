@@ -12,6 +12,10 @@ export const bayFar=1080*surveyScale
 export const surveyGLSL=`
   const float surveyScale=${surveyScale.toFixed(1)};
   const vec3 origin=vec3(0.,${eyeY},${eyeZ}.);
+  vec3 bayFog(vec3 base,float dist,float darkness,float strength){
+    vec3 grey=mix(vec3(.48,.55,.63),vec3(.027,.036,.070),darkness);
+    return mix(base,grey*1.17,strength*(1.-exp(-dist*.008)));
+  }
   vec3 surveyPoint(vec3 p){return origin+(p-origin)/surveyScale;}
 `
 

@@ -3,6 +3,7 @@ import { H, W, Z, makeBook } from './book'
 import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
+import { conditions, type Conditions } from './bay/conditions'
 import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
 import type { fly } from './bay/flight'
 import type { SettingSource } from './settings'
@@ -63,6 +64,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   let env=buildRoom(source)
   let minutes=990
+  let weather=conditions()
   scene.add(env.group)
   let book: ReturnType<typeof makeBook> | undefined
   let edition:Edition | undefined
@@ -308,6 +310,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
         await Promise.allSettled(layers.map(el=>el.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'}).finished))
       }
       if(disposed) return false
+      if(next.id==='bay')next.conditions(weather)
       next.time(minutes)
       next.move(reduced.matches?0:elapsed,read)
       const previous=env
@@ -483,6 +486,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       recenter()
       if(instant) yaw=pitch=0
       view=v;refresh(instant)
+    },
+    conditions(value:Conditions) {
+      weather={...value}
+      if(env.id!=='bay')return
+      env.conditions(weather)
+      env.time(minutes)
+      renderer.shadowMap.needsUpdate=true
+      dirty=true
     },
     time(value:number) {
       minutes=value

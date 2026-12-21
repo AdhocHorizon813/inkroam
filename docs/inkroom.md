@@ -1,5 +1,7 @@
 # InkRoom · 纸上书房
 
+[下一阶段开发规划](inkroom-roadmap.md) · 2026 年 12 月 21 日
+
 > **InkRoam, until you find your InkRoom.**  
 > 漫游纸上，终有所栖。
 

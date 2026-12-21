@@ -8,6 +8,7 @@ const shader = {
   name:'BayOak',
   uniforms:{
     color:{value:null}, textureMatrix:{value:null}, tDiffuse:{value:null},
+    lampOrigin:{value:new T.Vector3()},deskMin:{value:new T.Vector3()},deskMax:{value:new T.Vector3()},
     sunColor:{value:new T.Color()},skyLight:{value:new T.Color()},
     radiance:{value:null}, detail:{value:1}, sunDir:{value:new T.Vector3()},ceilingY:{value:0},direct:{value:0},night:{value:1}, mirror:{value:1},
   },
@@ -26,6 +27,32 @@ const shader = {
     }`,
   fragmentShader:`
     ${shadowFragment}
+    #include <bsdfs>
+    #include <lights_pars_begin>
+    uniform vec3 lampOrigin,deskMin,deskMax;
+    vec3 deskLight(vec3 point){
+      #if NUM_SPOT_LIGHTS > 0
+        // Intersect the finite lamp-to-floor segment with the desktop.
+        // A thin slab can otherwise leak through the filtered shadow map.
+        vec3 ray=point-lampOrigin;
+        vec3 inv=1./mix(ray,vec3(1e-6),lessThan(abs(ray),vec3(1e-6)));
+        vec3 a=(deskMin-lampOrigin)*inv,b=(deskMax-lampOrigin)*inv;
+        vec3 lo=min(a,b),hi=max(a,b);
+        if(max(max(lo.x,lo.y),max(lo.z,0.))<=min(min(hi.x,hi.y),min(hi.z,1.)))return vec3(0.);
+        IncidentLight beam;
+        getSpotLightInfo(spotLights[0],(viewMatrix*vec4(point,1.)).xyz,beam);
+        if(!beam.visible)return vec3(0.);
+        float cosine=max(0.,dot(beam.direction,viewMatrix[1].xyz));
+        #if defined(USE_SHADOWMAP) && NUM_SPOT_LIGHT_SHADOWS > 0
+          SpotLightShadow lamp=spotLightShadows[0];
+          cosine*=getShadow(spotShadowMap[0],lamp.shadowMapSize,lamp.shadowIntensity,
+            lamp.shadowBias,lamp.shadowRadius,vSpotLightCoord[0]);
+        #endif
+        return beam.color*cosine;
+      #else
+        return vec3(0.);
+      #endif
+    }
     uniform sampler2D tDiffuse,radiance;
     uniform float detail;
     uniform float night,mirror,direct,ceilingY;
@@ -73,12 +100,12 @@ const shader = {
       float falloff=1.-smoothstep(-4.,24.,world.z)*.88;
       vec3 scatter=band*band*vec3(.92,1.08,1.32)*night*frame;
       vec3 col=oak*(.28+.6*falloff)+(light*mix(.36,.71,night)+scatter*.18)*fresnel*falloff;
-      col+=vec3(.054,.021,.008)*exp(-.18*dot(world.xz,world.xz))*night;
       vec2 aperture=world.xy+sunDir.xy*(world.z+6.5)/max(-sunDir.z,.001);
       float beam=(1.-smoothstep(ceilingY-.11,ceilingY+.06,aperture.y))*(1.-smoothstep(20.52,20.78,abs(aperture.x)));
-      col+=vec3(.128,.084,.056)*sunColor*direct*sunlight()*beam;
+      // Only the corresponding direct light is occluded. Reflected light
+      // and diffuse skylight stay independent of the desk lamp's shadow.
+      col+=vec3(.128,.084,.056)*(sunColor*direct*sunlight()*beam+deskLight(world));
       col*=grain*(1.-joint*.42);
-      col*=.26+.74*smoothstep(.5,1.25,length(world.xz/vec2(3.65,2.85)));
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`,
@@ -88,6 +115,9 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
   const floor=new Reflector(new T.PlaneGeometry(43,52),{
     shader, textureWidth:640, textureHeight:360, multisample:0, clipBias:.001,
   })
+  // The floor mirror clips everything below its plane, including the river.
+  // Three still invokes onBeforeRender for objects outside that clip plane.
+  floor.camera.userData.inkroomFloorReflection=true
   floor.position.set(0,floorY,19.45)
   floor.rotation.x=-Math.PI/2
   receiveSun(floor)
@@ -109,6 +139,12 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
   }
   floor.userData.disposeRoom=()=>target.dispose()
   return {
+    setLamp(lamp:T.SpotLight,desktop:T.Object3D){
+      const bounds=new T.Box3().setFromObject(desktop)
+      uniforms.lampOrigin!.value=lamp.position
+      uniforms.deskMin!.value=bounds.min
+      uniforms.deskMax!.value=bounds.max
+    },
     quality(level:number) { width=[0,896,1920][level]!; uniforms.detail!.value=level },
     time(amount:number,direct:number,dir:T.Vector3,sunColor:T.Color,skyLight:T.Color) {
       uniforms.sunColor!.value.copy(sunColor)

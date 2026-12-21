@@ -8,6 +8,8 @@ import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { rates, useRoomClock } from './clock'
 import { loadSetting, settings, type Setting } from './settings'
+import { weatherLabels, conditions, toggleEffect, precisions, precisionLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
+import { ambienceLabels, startAmbience, type Ambience } from './ambience'
 import './inkroom.css'
 
 const props = defineProps<{ body: HTMLElement; title: string; date: string }>()
@@ -21,7 +23,8 @@ const shell = ref<HTMLElement>()
 const view = ref<CameraView>('room')
 const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
 const player = inject(musicPlayerKey, null)
-const panel = ref<'clock'|'index'|'more'|'music'|null>(null)
+const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|null>(null)
+const inSettings=computed(()=>panel.value==='more'||panel.value==='environment'||panel.value==='performance')
 const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
 const page = ref(0), single = ref(false), size = ref(21)
 const minSize=14, maxSize=32
@@ -51,6 +54,9 @@ const back = ref<{ page:number; reference:boolean }[]>([])
 const start = originOf(props.body)
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
+const weather=reactive(conditions())
+const sounds=shallowReactive<Partial<Record<Ambience,()=>void>>>({})
+const soundError=ref(false)
 const session = new AbortController()
 const clock = useRoomClock(n=>scene?.time(n))
 const { minutes, time, daylight, running, speed, setTime } = clock
@@ -64,12 +70,13 @@ let closeTimer = 0
 let initial = true
 
 function store() {
-  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, looking:looking.value, svgBackground:svgBackground.value })) } catch {}
+  try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), weather, setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, looking:looking.value, svgBackground:svgBackground.value })) } catch {}
 }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem('inkroom-v1') || '{}')
     clock.restore(s)
+    Object.assign(weather,conditions(s.weather))
     if(settings.some(item=>item.id===s.setting)) setting.value=s.setting
     sound.value=s.sound===true
     looking.value=s.looking===true
@@ -78,6 +85,39 @@ function load() {
     if (Number.isInteger(s.size) && s.size>=minSize && s.size<=maxSize) draftSize.value=size.value=s.size
     if (views.value.some(v=>v.id===s.view)) view.value=s.view
   } catch {}
+}
+function toggleWeather(key:Effect){
+  toggleEffect(weather,key)
+  applyWeather()
+}
+function setPrecision(key:PrecisionKey,value:Precision){
+  if(weather[key]===value)return
+  weather[key]=value
+  applyWeather()
+}
+function applyWeather(){
+  scene?.conditions(weather)
+  store()
+}
+function toggleAmbience(key:Ambience){
+  soundError.value=false
+  const stop=sounds[key]
+  if(stop){
+    stop()
+    delete sounds[key]
+    return
+  }
+  try {
+    audio??=new AudioContext()
+    sounds[key]=startAmbience(audio,key)
+    const active=sounds[key]
+    void audio.resume().catch(()=>{
+      if(sounds[key]!==active)return
+      active()
+      delete sounds[key]
+      soundError.value=true
+    })
+  } catch { soundError.value=true }
 }
 function rustle() {
   if(!sound.value || typeof AudioContext==='undefined') return
@@ -378,6 +418,7 @@ onMounted(async()=>{
       turn:rustle,failed:fail,
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
+    scene.conditions(weather)
     scene.time(clock.snapshot().minutes)
     scene.lookAround(looking.value)
     scene.camera(view.value,true)
@@ -438,7 +479,7 @@ onBeforeUnmount(()=>{
               <circle cx="12" cy="13" r="4.2"/>
             </svg>
           </button>
-          <button aria-label="阅读设置" :aria-expanded="panel==='more'" @click="openPanel('more')">•••</button>
+          <button aria-label="阅读设置" :aria-expanded="inSettings" @click="openPanel(inSettings?null:'more')">•••</button>
         </div>
       </div>
       <Transition name="ir-pop">
@@ -457,6 +498,47 @@ onBeforeUnmount(()=>{
         <section v-else-if="panel==='music' && player" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel" aria-label="书房音乐">
           <RoomMusic :player="player" />
         </section>
+        <section v-else-if="panel==='performance'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="性能">
+          <div class="ir-options">
+            <button @click="openPanel('more')">‹ 阅读设置</button>
+            <span>江湾 · 性能</span>
+          </div>
+          <div class="ir-options ir-precision" role="group" aria-label="画质">
+            <span>画质</span>
+            <button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button>
+          </div>
+          <div v-for="(label,key) in precisionLabels" :key="key" class="ir-options ir-precision" role="group" :aria-label="label">
+            <span>{{ label }}</span>
+            <button v-for="value in precisions" :key="value" :aria-pressed="weather[key]===value"
+              :disabled="key==='riverPrecision' && level===0" @click="setPrecision(key,value)">{{ value }}%</button>
+          </div>
+          <small v-if="level===0">低画质使用预渲染倒影。切换到中或高画质可调节实时倒影。</small>
+          <small v-else>精度按当前画质计算。画面卡顿时，建议先降低山体云雾精度。</small>
+        </section>
+        <section v-else-if="panel==='environment'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="天气与环境">
+          <div class="ir-options">
+            <button @click="openPanel('more')">‹ 阅读设置</button>
+            <span>{{ setting==='bay'?'江湾 · 天气与环境':'环境音' }}</span>
+          </div>
+          <template v-if="setting==='bay'">
+            <div class="ir-weather" role="group" aria-label="天气与光照">
+              <div v-for="(label,key) in weatherLabels" :key="key" class="ir-options ir-setting">
+                <span>{{ label }}</span>
+                <button role="switch" :aria-label="label" :aria-checked="weather[key]" @click="toggleWeather(key)"><span /></button>
+              </div>
+            </div>
+            <small>雨、雪和两种初晴只能选一种。雾可叠加。</small>
+            <small v-if="weather.blue">蓝调时刻已锁定暮色，关闭后恢复时钟光照。</small>
+            <small v-if="!weather.linked">灯光按时刻变化，忽略天气对亮度的影响。</small>
+          </template>
+          <div class="ir-weather" role="group" aria-label="环境音">
+            <div v-for="(label,key) in ambienceLabels" :key="key" class="ir-options ir-setting">
+              <span>{{ label }}</span>
+              <button role="switch" :aria-label="label" :aria-checked="!!sounds[key]" @click="toggleAmbience(key)"><span /></button>
+            </div>
+          </div>
+          <small role="status">{{ soundError?'无法播放环境音，请检查浏览器的音频权限。':'环境音可以混合播放，退出书房后停止。' }}</small>
+        </section>
         <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
           <div class="ir-options ir-settings" role="group" aria-label="场景">
             <span>场景</span>
@@ -473,6 +555,12 @@ onBeforeUnmount(()=>{
             <span>自由世界</span>
             <button role="switch" aria-label="自由世界" :aria-checked="flying" :disabled="busy || !!requested" @click="toggleFlight"><span /></button>
           </div>
+          <div class="ir-options ir-setting">
+            <button class="ir-environment-link" @click="openPanel('environment')">{{ setting==='bay'?'天气与环境':'环境音' }}<b aria-hidden="true">›</b></button>
+          </div>
+          <div v-if="setting==='bay'" class="ir-options ir-setting">
+            <button class="ir-environment-link" @click="openPanel('performance')">性能<b aria-hidden="true">›</b></button>
+          </div>
           <div class="ir-options ir-size">
             <label for="ir-size">字体大小</label>
             <button aria-label="减小字号" :disabled="size<=minSize || busy" @click="changeSize(size-1)">A−</button>
@@ -488,7 +576,7 @@ onBeforeUnmount(()=>{
             <span>显示 SVG 背景</span>
             <button role="switch" aria-label="显示 SVG 背景" :aria-checked="svgBackground" :disabled="busy" @click="toggleBackground"><span /></button>
           </div>
-          <div class="ir-options">画质<button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button></div>
+          <div v-if="setting!=='bay'" class="ir-options">画质<button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button></div>
           <div class="ir-options">
             <button @click="toggleSound">纸声 {{ sound?'开':'关' }}</button>
             <button v-if="shell?.requestFullscreen" @click="fullscreen">{{ full?'退出全屏':'全屏' }}</button>

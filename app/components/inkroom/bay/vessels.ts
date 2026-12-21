@@ -141,6 +141,25 @@ function vessel({length,beam,ferry}:typeof routes[number]){
     box(l*.62,deck+.29,0,l*.22,.32,b*.91,white,.15)
   }
   const roof=upper+(ferry?headroom+.14:2.18)
+  if(ferry){
+    // Liferaft canisters on cradles, twin ventilators and safety rails.
+    for(const side of [-1,1]){
+      const z=side*b*.57
+      for(let j=0;j<4;j++){
+        const x=-l*.59+j*1.75
+        box(x,roof+.1,z,1.23,.19,.45,steel)
+        rod([x-.65,roof+.4,z],[x+.65,roof+.4,z],.32,white)
+        for(const dx of [-.36,.36])rod([x+dx-.04,roof+.4,z],[x+dx+.04,roof+.4,z],.332,navy)
+      }
+      box(-l*.19,roof+.32,side*.84,1.9,.66,1.04,navy,.09)
+      for(let j=0;j<4;j++)box(-l*.19,roof+.13+.13*j,side*1.37,1.71,.054,.04,steel)
+      rod([.5,roof+.83,z],[l*.51,roof+.83,z],.035)
+      for(let j=0;j<=6;j++){
+        const x=.5+(l*.51-.5)*j/6
+        rod([x,roof,z],[x,roof+.83,z],.028)
+      }
+    }
+  }
   rod([0,roof,0],[-.24,roof+1.26,0],.072)
   rod([-.24,roof+1.26,0],[-.24,roof+1.83,0],.024)
   add(new T.CylinderGeometry(.41,.4,.23,20).translate(-.15,roof+.75,0),white)
@@ -191,10 +210,13 @@ export function fleet(parent:T.Group){
       const heading=Math.sign(speed)
       const px=T.MathUtils.euclideanModulo(x+seconds*speed/surveyMetres+242,484)-242
       const phase=seconds*1.36+i*2.45
-      group.position.set(px,waterLevel+.009*Math.sin(phase),z)
-      group.rotation.set(.021*Math.sin(phase*.76),heading>0?0:Math.PI,.009*Math.cos(phase),'YXZ')
+      const bend=(px-x)*.052
+      const pz=z+1.35*Math.sin(bend)
+      const yaw=(heading>0 ? 0 : Math.PI)-Math.atan(1.35*.052*Math.cos(bend))
+      group.position.set(px,waterLevel+.009*Math.sin(phase),pz)
+      group.rotation.set(.021*Math.sin(phase*.76),yaw,.009*Math.cos(phase),'YXZ')
       for(const {mat,power} of lamps)mat.emissiveIntensity=light*power
-      wakes[i]!.set(px,z,heading,length/surveyMetres)
+      wakes[i]!.set(px,pz,yaw,length/surveyMetres)
     }
   }
   return {wakes,sail}

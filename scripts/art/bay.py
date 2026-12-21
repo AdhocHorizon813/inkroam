@@ -160,6 +160,11 @@ archLight=mat('Arch wash',(1,.61,.28),glow=4.6)
 streetLight=mat('Street lantern',(1,.68,.40),glow=6)
 pierLight=mat('Abutment',(1,.53,.18),glow=3.4)
 
+# IDs 40-42 are low-emissivity coatings in the live facade shader.
+cobalt=mat('Cobalt curtain wall',(.043,.215,.49),.76,.11)
+lagoon=mat('Lagoon curtain wall',(.046,.394,.414),.73,.13)
+honey=mat('Sunset curtain wall',(.66,.374,.11),.79,.14)
+
 def tree(x,y,z):
     h = .27+.13*rand()
     beam((x,y,z),(x,y,z+h),.022,carbon)
@@ -231,6 +236,13 @@ def waterfront(side):
                       (rectangle(2.95,3.33,grade,.283),quay)]:
         # On the far bank the section's left edge points toward +Y.
         sweep(samples[::-1],bank,profile,m)
+    # Leave openings at the ferry landings and follow the curved coping.
+    berths=(-30,13,52) if side==1 else ()
+    for a,b in zip(samples,samples[1:]):
+        if abs(a)>68 or any(abs((a+b)/2-x)<.8 for x in berths): continue
+        beam(bank(a,.12,.27),bank(a,.12,.324),.003,steel)
+        for h in [.294,.324]:
+            beam(bank(a,.12,h),bank(b,.12,h),.0025,bronze)
     for i in range(-121,122):
         x=i+.17*rand()
         if abs(x-span(bank(x,1.4,0)[1]).x)>1.62:
@@ -257,7 +269,7 @@ def waterfront(side):
             for k in [-1.4,-.68,0,.65,1.45]:
                 tree(x+k,y+.22,grade+.055)
         # Recessed ferry halls, floating pontoons and a line of bollards.
-        for x in [-30,13,52]:
+        for x in berths:
             edge=coast(x)
             slab(x,edge-1.34,-.07,1.12,3.35,.24,ash)
             slab(x,edge-2.84,-.08,3.8,.73,.21,quay)
@@ -265,6 +277,18 @@ def waterfront(side):
                 for dy in [.4,1.22,2.17]:
                     slab(x+dx,edge-dy,.17,.04,.04,.44,steel)
             slab(x,edge-1.29,.61,1.19,2.36,.054,ivory)
+            # Covered waiting bays, warm downlights, rubber fenders.
+            for sign in [-1,1]:
+                u=x+sign*1.14
+                for offset in [-.51,0,.51]:
+                    slab(u+offset,edge-2.58,.13,.022,.025,.178,steel)
+                slab(u,edge-2.74,.308,1.21,.49,.019,ivory)
+                slab(u,edge-2.89,.294,.77,.017,.014,lobby)
+                slab(u,edge-2.66,.153,.84,.047,.014,bronze)
+                for offset in [-.32,.32]:
+                    slab(u+offset,edge-2.66,.13,.021,.046,.023,steel)
+                for offset in [-.58,0,.58]:
+                    beam((u+offset,edge-3.22,-.18),(u+offset,edge-3.22,.133),.048,carbon)
             for dx in [-1.71,-1,1,1.71]:
                 slab(x+dx,edge-3.11,.13,.07,.08,.09,carbon)
     finish('Riverside '+str(side))
@@ -319,12 +343,140 @@ def harbour_tower(x,y,w,d,height,lantern):
         slab(x,y,base+height,w*.49,d*.56,.22,steel)
 
 
+def masonry(x,y,w,d,h,detail,beacon=False):
+    # Piers run past the cornice at each setback. Dark recessed glazing
+    # between them makes the pale stone read as vertical fluting.
+    stone=limestone if beacon else detail.choice([brick,limestone,ivory])
+    base=grade+.055
+    floors=max(9,round(h/.136))
+    step=h/floors
+    cuts=[3,round(floors*.61),round(floors*.81),round(floors*.94),floors] if beacon else [3,round(floors*.72),floors]
+    start=0
+    for tier,end in enumerate(cuts):
+        z=base+start*step
+        rise=(end-start)*step
+        top=z+rise
+        slab(x,y,z,w,d,rise,smoke)
+        for axis in [0,1]:
+            width,depth=(d,w) if axis else (w,d)
+            count=max(3,round(width/(.19 if beacon else .24)))
+            cell=width/count
+            for side in [-1,1]:
+                def trim(u,b,length,thick,height,m,offset):
+                    v=side*(depth/2+offset)
+                    if axis: slab(x+v,y+u,b,thick,length,height,m)
+                    else: slab(x+u,y+v,b,length,thick,height,m)
+                for j in range(count+1):
+                    u=cell*j-width/2
+                    major=j in (0,count) or (beacon and j%3==0)
+                    trim(u,z,cell*(.42 if major else .24),.083 if major else .052,
+                         rise+(.048 if major else 0),stone,.023)
+                    if beacon and major and tier>0:
+                        trim(u,top-min(.51,rise),.022,.014,min(.51,rise),champagne,.069)
+                for f in range(end-start):
+                    level=z+step*f
+                    trim(0,level,width,.032,step*.32,stone,.008)
+                    for j in range(count):
+                        if detail.random()<(.32 if tier else .66):
+                            trim((j+.5)*cell-width/2,level+step*.38,cell*.56,.014,
+                                 step*.49,detail.choice([flatWarm,flatDim,officeSoft]),.012)
+        slab(x,y,top-.055,w+.16,d+.16,.055,stone)
+        slab(x,y,top,w+.10,d+.10,.022,bronze)
+        if not tier: slab(x,y-d*.5-.12,top-.087,w*.68,.28,.046,bronze)
+        w*=.87 if tier==0 else .76
+        d*=.85 if tier==0 else .78
+        start=end
+    if beacon:
+        for i in range(4):
+            scale=1-.18*i
+            slab(x,y,top,w*scale,d*scale,.19,bronze,.2)
+            slab(x,y,top+.19,w*scale+.02,d*scale+.02,.047,champagne,.2)
+            top+=.237
+        slab(x,y,top,.16,.16,.52,champagne)
+        beam((x,y,top+.52),(x,y,top+1.39),.021,bronze)
+        slab(x,y,top+1.39,.045,.045,.06,red)
+    else:
+        slab(x,y,top,w*.61,d*.54,.19,bronze)
+
+
+def curtain(x,y,w,d,h,detail,blade=0):
+    # Offset upper volumes and recessed service floors cut the skyline.
+    # On the paired landmark, mirrored sloping crowns frame the open slot.
+    skin=lagoon if blade else detail.choice([cobalt,cobalt,lagoon,lagoon,honey])
+    rim=champagne if skin==honey else opal
+    base=grade+.055
+    slab(x,y,base,w,d,.39,carbon)
+    slab(x,y,base+.11,w+.017,d+.017,.18,lobby)
+    cuts=[.39,h] if blade else [.39,h*detail.uniform(.48,.79),h]
+    drift=detail.choice([-1,0,1])
+    w*=.91
+    d*=.92
+    for i,(a,b) in enumerate(zip(cuts,cuts[1:])):
+        if i:
+            x+=drift*w*.067
+            w*=.84
+            d*=.91
+        bottom=base+a
+        top=base+b
+        slab(x,y,bottom,w,d,b-a,skin)
+        slab(x,y,top-.12,w+.03,d+.03,.12,carbon)
+        slab(x,y,top-.036,w+.048,d+.048,.036,rim if blade or i else ash)
+        # Projecting blade edges and intermittent open mechanical levels.
+        for side in [-1,1]:
+            for front in [-1,1]:
+                slab(x+side*w*.5,y+front*d*.5,bottom,.038,.049,b-a,ash)
+            if blade:
+                slab(x+blade*w*.5,y+side*d*.5,bottom,.036,.027,b-a,opal)
+        # Bronze sun fins on west-facing gold towers; a lighter central
+        # spine on each sail to carry the line up to its sloping parapet.
+        if skin==honey or blade:
+            for side in [-1,1]:
+                for j in (range(-3,4) if skin==honey else [-1,1]):
+                    slab(x+j*w*(.129 if not blade else .39),y+side*(d/2+.023),
+                         bottom,.025,.055,b-a,bronze if not blade else ash)
+        for floor in range(14,int((b-a)/.15),17):
+            slab(x,y,bottom+floor*.15,w+.04,d+.04,.08,steel)
+    if blade:
+        low=top+.13
+        high=top+1.27
+        xl,xr=x-w*.5,x+w*.5
+        near,far=y-d*.5,y+d*.5
+        zl,zr=(low,high) if blade>0 else (high,low)
+        roof=[(xl,near,zl),(xr,near,zr),(xr,far,zr),(xl,far,zl)]
+        strip((((u,v,top),(u,v,z)) for u,v,z in reversed(roof+[roof[0]])),cobalt)
+        strip([(roof[0],roof[1]),(roof[3],roof[2])],steel)
+        for p,q in zip(roof,roof[1:]+roof[:1]):
+            beam(p,q,.024,opal)
+    else:
+        if skin==honey:
+            for j in range(3):
+                slab(x,y,top+j*.13,w*(.92-.21*j),d*(.91-.18*j),.13,bronze,.2)
+        elif drift and h>4.:
+            slab(x,y,top,w*.71,d*.67,.23,smoke)
+            for j in range(6):
+                slab(x+(j-2.5)*w*.115,y,top+.23,.043,d*.66,.18+.036*(j-2.5)*drift,ash)
+        else:
+            slab(x,y,top,w*.51,d*.56,.18,steel)
+            for j in range(5):
+                slab(x+(j-2)*w*.106,y,top+.18,.038,d*.5,.065,ash)
+
+
 def tower(x,y,w,d,h,landmark):
     # Keep the district layout seed independent of extra facade details.
     detail=random.Random(f'{x:.3f}:{y:.3f}')
     # Each lot has its own random stream so adding rear elevations does
     # not change the street plan or the positions of neighbouring towers.
     rand,pick=detail.random,detail.choice
+    # Use a separate draw for the street's architectural mix, leaving the
+    # original lot stream (and the remaining skyline) intact.
+    mix=random.Random(f'block:{x:.3f}:{y:.3f}').random()
+    if landmark and (x<-30 or 10<x<20):
+        return masonry(x,y,w,d,h if x<0 else 7.55,detail,True)
+    if not landmark and h>2.1:
+        if mix<(.24 if h>5 else .34):
+            return masonry(x,y,w,d,h,detail)
+        if mix<.61:
+            return curtain(x,y,w,d,h,detail)
     skin=pick(glass)
     edge=pick([carbon,steel,ash,ivory])
     trim=pick([white,gold,ice,blue])
@@ -548,10 +700,22 @@ for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
             outer=math.exp(-((abs(x)-62)/17)**2)
             h+=outer*(2.8+2.6*rand())*min(1,.16+.28*row)
             if row==3 and left<0<right and abs(x)<lot*.56:
-                h=8.55
+                # Narrow bronze office block just west of the wheel.
+                curtain(x,y,w,d,8.75,random.Random(37))
+                continue
             landmark = row==1 and first in [-4,-2,1,3,4] and j==1
             if landmark:
                 h = {-4:8.9,-2:10.45,1:6.6,3:10.6,4:7.9}[first]
+            if row==2 and first==-1 and j<2:
+                side=-1 if j==0 else 1
+                curtain(x,y,lot*.70,2.28,8.48 if j==0 else 9.95,
+                        random.Random(j),side)
+                if j==0:
+                    for level in [4.96,7.63]:
+                        slab(x+lot/2,y,level,lot*.43,1.13,.26,cobalt)
+                        slab(x+lot/2,y,level-.05,lot*.43,1.16,.05,bronze)
+                        slab(x+lot/2,y,level+.26,lot*.43,1.16,.032,opal)
+                continue
             if row==1 and first==2 and j==0:
                 harbour_tower(x,y,lot*.91,2.49,14.65,True)
                 continue

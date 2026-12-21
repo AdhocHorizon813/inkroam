@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { BayWeather } from './valley-clouds'
+import { glazingGLSL, roofMap } from './glazing'
 import { hinterland } from './highlands'
 import { surveyGLSL, bankZ, waterLevel } from './survey'
 import { shadowFragment, shadowVertex, castCoordinates, receiveSun } from './shadows'
@@ -11,7 +12,8 @@ const palette=[0x506175,0x92a1aa,0xe7d4ad,0x273748,0xad3419,
   0xa5a49b,0x454a50,0x486247,0x345337,0x476a46,0x587444,
   0xad6a4d,0xdbc2a0,0xae8154,0x338989,0x445167,
   0xffb467,0xf49c62,0xccddff,0xffe1be,0xa6b0d4,0xffb262,
-  0xffce8c,0xb1e5e6,0x67b8fd,0xffc780,0xffd6a4,0xffac52]
+  0xffce8c,0xb1e5e6,0x67b8fd,0xffc780,0xffd6a4,0xffac52,
+  0x266cb5,0x229595,0xcc9342]
 
 const emission=[
   0,0,0,0,0, 0,0,0,0,0,
@@ -19,6 +21,7 @@ const emission=[
   0,0,0,0,0,0, 0,0,0,0,0,
   .93,.24,1.04,.92,.32,1.52,     // apartments, offices, retail
   .97,.87,.84,1.38,1.05,1.2,    // crowns, arches, street lamps, piers
+  0,0,0,                         // cobalt, lagoon and gold curtain walls
 ]
 
 // Rasterise lamp footprints once in the same plan as the packed survey.
@@ -59,8 +62,8 @@ function chamferedBox(){
   return new T.ExtrudeGeometry(points,{depth:1,bevelEnabled:false}).translate(0,0,-.5)
 }
 
-export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
-  const { night,horizon,solar,sunDir,sunLight,skyLight }=state
+export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCapture:T.Texture){
+  const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
   hinterland(group,state)
   const records=new Int16Array(model)
   const counts=[0,0,0,0,0]
@@ -69,8 +72,9 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
     counts[k]=counts[k]!+1
   }
   const pools=streetLighting(records)
+  const roofs=roofMap(records,palette)
   const material=new T.ShaderMaterial({
-    uniforms:{night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
+    uniforms:{climate,airDepth,linked,seconds,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
     vertexShader:`
       ${shadowVertex}
       ${surveyGLSL}
@@ -109,11 +113,13 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
       ${surveyGLSL}
       centroid varying vec3 world,albedo,n;
       flat varying vec2 fixture;
-      uniform float night;
+      uniform float night,seconds,airDepth,linked;
+      uniform vec4 climate;
       uniform sampler2D pools;
       uniform vec3 solar;
       uniform float emission[${emission.length}];
       uniform vec3 horizon,sunDir,sunLight,skyLight;
+      ${glazingGLSL}
       void main(){
         #include <logdepthbuf_fragment>
         vec3 v=normalize(surveyPoint(cameraPosition)-world);
@@ -124,7 +130,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float h=clamp((world.y-(${waterLevel}))*.15,0.,1.);
-        float haze=smoothstep(139.,355.,length(surveyPoint(cameraPosition)-world));
+        float distanceToEye=length(surveyPoint(cameraPosition)-world);
+        float haze=smoothstep(119.,355.,distanceToEye);
         vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.029,.044,.122),night);
         vec3 diffuse=(albedo*(.18+.31*h)*skyLight+(.017+.24*glass)*sky)*(1.-night*.82);
         diffuse+=sunLight*sun*(albedo*2.3+reflection*(1.-.92*abs(normalDir.y)));
@@ -145,6 +152,9 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
             +night*vec3(.009,.009,.022)*(.33+.67*rise)*(.40+.60*facing)
             +sunLight*reflection*.61;
         }
+        if(id>=40 && abs(normalDir.y)<.1){
+          diffuse=curtainWall(id,world,normalDir,v,sun,reflection);
+        }
         vec3 color=diffuse;
         if(light>0.){
           float gate=smoothstep(.16,.84,night);
@@ -156,6 +166,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
             gate=smoothstep(.04+.19*variation,.43+.32*variation,night)
               *(1.-smoothstep(occupied-.09,occupied+.09,variation));
             light*=.49+.94*fract(variation*9.41);
+            if(variation<.14)gate*=smoothstep(-.86,-.52,sin(variation*930.+seconds*.098));
           }else if(id==12){
             // Lamps along the promenade. Adjacent stretches share a colour.
             gate=smoothstep(.025,.52,night);
@@ -170,6 +181,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
             gate=smoothstep(.03,.54,night);
           }
           vec3 lamp=mix(vec3(dot(albedo,vec3(.2126,.7152,.0722))),albedo,.84);
+          if(id==14)light*=.29+.71*smoothstep(.65,.94,sin(seconds*3.1+world.x));
           if(id==12)lamp=mix(vec3(1.,.56,.22),vec3(.84,.88,1.),.5+.5*sin(world.x*.18));
           color=mix(diffuse,lamp*light,gate);
         }
@@ -178,7 +190,14 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
           float pool=texture2D(pools,uv).r;
           color+=smoothstep(.05,.6,night)*vec3(.19,.114,.054)*pool;
         }
-        color=mix(color,sky,.003+haze*haze*.245);
+        float upward=smoothstep(.55,.95,normalDir.y);
+        if(light==0.){
+          color=mix(color,color*.58+sky*(.07+.26*glass),upward*climate.z*linked);
+          color=mix(color,vec3(.78,.86,.95)*skyLight*(.86-.73*night)+sunLight*sun*.33,
+            climate.w*upward*(id==18 ? .32 : .88));
+        }
+        color=mix(color,sky,airDepth*(.003+haze*haze*.245));
+        color=bayFog(color,distanceToEye,night,climate.y);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -258,5 +277,5 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather){
   surface.setAttribute('stripSeed',new T.BufferAttribute(seeds,1))
   surface.setIndex(faces)
   surface.computeVertexNormals()
-  place(new T.Mesh(surface,material)).userData.disposeRoom=()=>pools.dispose()
+  place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose()}
 }

@@ -9,6 +9,7 @@ const water={
   name:'Estuary',
   uniforms:{
     textureMatrix:{value:null},color:{value:null},tDiffuse:{value:null},
+    climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},
     seconds:{value:0},night:{value:1},sunDir:{value:new T.Vector3()},detail:{value:1},
     sunLight:{value:new T.Color()},skyLight:{value:new T.Color()},horizon:{value:new T.Color()},
     offices:{value:null},litOffices:{value:null},bridge:{value:null},lamps:{value:null},
@@ -33,7 +34,8 @@ const water={
     varying vec4 reflected;
     varying vec3 world;
     uniform sampler2D tDiffuse,offices,litOffices,bridge,lamps;
-    uniform float seconds,night,detail;
+    uniform float seconds,night,detail,linked,rainfall;
+    uniform vec4 climate;
     uniform vec3 sunDir,sunLight,skyLight,horizon;
     vec2 slope(vec2 p,vec2 dir,float wavelength,float speed){
       float phase=dot(p,dir)*6.283185/wavelength+seconds*speed;
@@ -59,17 +61,26 @@ const water={
       vec2 chop=slope(p+swell*.095,vec2(.62,.78),1.27,2.4)+slope(p,vec2(-.94,.34),.69,2.91);
       vec2 micro=slope(p+chop*.05,vec2(.95,-.3),.31,3.13)+slope(p,vec2(.88,.47),.184,-4.);
       vec2 wave=swell*.58+chop*.48+micro*.36;
+      if(rainfall>.5){
+        vec2 cell=p*3.7;
+        float age=fract(seconds*2.1+fract(dot(floor(cell),vec2(.419,.713))));
+        vec2 delta=fract(cell)-.5;
+        float rim=length(delta)-age*.47;
+        wave+=delta*exp(-abs(rim)*38.)*(1.-age)*9.*(1.-smoothstep(.13,.6,fwidth(cell.x)));
+      }
       float foam=0.;
       for(int i=0;i<FLEET_SIZE;i++){
         vec4 boat=wakes[i];
         vec2 d=(p-boat.xy)/boat.w;
-        float aft=-d.x*boat.z;
+        vec2 dir=vec2(cos(boat.z),-sin(boat.z));
+        float aft=-dot(d,dir);
+        d.y=dot(d,vec2(-dir.y,dir.x));
         if(aft<-.45 || aft>6.)continue;
         float arm=abs(d.y)-.235*(aft+.45);
         float chopLine=arm+.013*micro.x;
         float crest=exp(-abs(chopLine)*29.-max(0.,aft)*.62);
         float screw=exp(-abs(d.y)*9.-abs(aft-.5)*1.6)*smoothstep(.38,.55,aft);
-        wave.y+=crest*cos(arm*105.)*1.21+screw*micro.y;
+        wave+=vec2(-dir.y,dir.x)*(crest*cos(arm*105.-seconds*2.)*1.21+screw*micro.y);
         foam+=(crest*.55+screw)*(.68+.22*micro.x+.15*chop.y);
       }
       vec3 n=normalize(vec3(wave.x*.043,1.,wave.y*.034));
@@ -100,7 +111,8 @@ const water={
       vec3 col=mix(body,mirror*(.86-.08*night),.18+.69*fresnel)+sunLight*sun*1.1;
       col+=night*vec3(.005,.006,.017)*(.85+.27*wave.y);
       col+=mix(vec3(.32,.46,.5)*skyLight,vec3(.027,.046,.069),night)*foam;
-      gl_FragColor=vec4(col,1.);
+      col=mix(col,mirror,.19*climate.z*linked*(1.-rainfall));
+      gl_FragColor=vec4(bayFog(col,length(p-surveyPoint(cameraPosition).xz),night,climate.y),1.);
       #include <colorspace_fragment>
     }`,
 }
@@ -121,10 +133,11 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   const render=plane.onBeforeRender
   const target=plane.getRenderTarget()
   plane.onBeforeRender=function(renderer,scene,camera,geometry,material,drawGroup){
+    if(camera.userData.inkroomFloorReflection)return
     if(camera.position.y<=plane.matrixWorld.elements[13]! || !uniforms.detail!.value)return
     const aspect=(camera as T.PerspectiveCamera).aspect
-    const size=uniforms.detail!.value===2?2560:1280
-    target.setSize(Math.round(size*Math.min(aspect,1)),Math.round(size/Math.max(aspect,1)))
+    const size=(uniforms.detail!.value===2?2560:1280)*state.riverPrecision!.value
+    target.setSize(Math.max(1,Math.round(size*Math.min(aspect,1))),Math.max(1,Math.round(size/Math.max(aspect,1))))
     render.call(this,renderer,scene,camera,geometry,material,drawGroup)
   }
   plane.userData.disposeRoom=()=>target.dispose()

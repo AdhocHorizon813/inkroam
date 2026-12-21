@@ -1,17 +1,21 @@
 import * as T from 'three'
+import { conditions, type Conditions } from './conditions'
+import { precipitation } from './precipitation'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
 import { valleyClouds } from './valley-clouds'
+import { skyProbe } from './glazing'
 import { district } from './district'
 import { observationWheel } from './observation-wheel'
-import { eyeY, eyeZ, surveyScale } from './survey'
+import { eyeY, eyeZ, surveyGLSL, surveyScale } from './survey'
 import { river } from './river'
 import { shadowSize } from './shadows'
 
 const fragmentShader=`
   ${valleyClouds}
   uniform vec3 topSky;
+  uniform float blueHour;
   varying vec3 world;
   float hash(vec2 p){
     vec3 p3=fract(p.xyx*.1031);
@@ -25,8 +29,19 @@ const fragmentShader=`
   }
   ${atmosphere}
   void main(){
-    vec3 ray=normalize(world);
+    #ifdef SKY_PROBE
+      float r2=dot(world.xy,world.xy);
+      vec3 ray=normalize(vec3(2.*world.x,max(0.,1.-r2),2.*world.y));
+    #else
+      vec3 ray=normalize(world);
+    #endif
     vec3 col=sky(ray);
+    col=mix(col,col*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
+    vec2 sheet=ray.xz/(max(ray.y,0.)+.24)+vec2(seconds*.012,0.);
+    float cover=noise(sheet*1.8)*.25+noise(sheet*3.7)*.12;
+    vec3 grey=mix(vec3(.48,.55,.63),vec3(.027,.036,.070),night);
+    col=mix(col,grey*(.69+cover-.26*ray.y),climate.x);
+    col=mix(col,grey*1.17,climate.y*(1.-smoothstep(0.,.48,ray.y)));
     gl_FragColor=vec4(max(vec3(0.),col),1.);
     #include <colorspace_fragment>
   }`
@@ -35,6 +50,10 @@ export function waterfront(group:T.Group,shore:Shore) {
   const light=bayDaylight()
   const uniforms={
     ...light.uniforms,
+    cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
+    blueHour:{value:0},
+    // Cloud cover, ground fog, wet surfaces and settled snow.
+    climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
     weather:{value:cloudNoise()},seconds:{value:0},
@@ -55,7 +74,11 @@ export function waterfront(group:T.Group,shore:Shore) {
   }))
   panel.frustumCulled=false
   panel.renderOrder=2
+  const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night)
+  let sky=conditions()
+  const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
+    probe.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
     uniforms.litOffices.value.dispose()
@@ -63,9 +86,23 @@ export function waterfront(group:T.Group,shore:Shore) {
     uniforms.lamps.value.dispose()
   }
   exterior.add(panel)
-  district(exterior,shore.model,uniforms)
+  district(exterior,shore.model,uniforms,probe.texture)
   const sail=river(exterior,uniforms)
   const revolve=observationWheel(exterior)
+  // Standard materials (boats and wheel) need the same distance law as
+  // the custom district shader, including in the river reflection pass.
+  exterior.traverse(object=>{
+    if(!(object instanceof T.Mesh) || !(object.material instanceof T.MeshStandardMaterial))return
+    object.material.onBeforeCompile=shader=>{
+      shader.uniforms.climate=uniforms.climate
+      shader.uniforms.night=uniforms.night
+      shader.fragmentShader=surveyGLSL+'uniform vec4 climate; uniform float night;\n'
+        +shader.fragmentShader.replace('#include <opaque_fragment>',`
+          outgoingLight=bayFog(outgoingLight,length(vViewPosition)/surveyScale,night,climate.y);
+          #include <opaque_fragment>
+        `)
+    }
+  })
   // Supplies a wide shadow map only. Direct light is evaluated in the
   // district and river shaders, so this must never double-light the book.
   const key=new T.DirectionalLight(0xffffff,0)
@@ -80,12 +117,37 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.add(key,key.target)
   return {
     radiance:uniforms.litOffices.value,
+    captureSky:probe.update,
     quality(level:number){
       uniforms.detail.value=level
       shadowSize(key,[1024,2048,4096][level]!)
     },
+    conditions(value:Conditions){
+      sky=conditions(value)
+      const cover=sky.rain ? .94 : sky.snow ? .87 : sky.cloudy ? .84
+        : (sky.clearingRain || sky.clearingSnow) ? .18 : 0
+      uniforms.climate.value.set(cover,sky.fog?1:0,sky.rain||sky.clearingRain?1:0,sky.snow||sky.clearingSnow?1:0)
+      uniforms.cloudPrecision.value=sky.cloudPrecision/100
+      uniforms.mountainPrecision.value=sky.mountainPrecision/100
+      uniforms.riverPrecision.value=sky.riverPrecision/100
+      uniforms.blueHour.value=sky.blue?1:0
+      uniforms.airDepth.value=sky.air?1:0
+      uniforms.linked.value=sky.linked?1:0
+      uniforms.rainfall.value=sky.rain?1:0
+      precipitate(sky.rain,sky.snow)
+      probe.invalidate()
+    },
     time(minutes:number){
-      const state=light.time(minutes)
+      const state=light.time(sky.blue?1080:minutes)
+      if(sky.linked){
+        const shade=uniforms.climate.value.x
+        state.power*=1-.94*shade
+        state.skyLight.multiplyScalar(1-.44*shade)
+        state.lamp=Math.max(state.lamp,shade*.78)
+        uniforms.sunLight.value.copy(state.sunColor).multiplyScalar(state.power)
+        state.night+=shade*.24*(1-state.night)
+        uniforms.night.value=state.night
+      }
       key.position.copy(key.target.position).addScaledVector(state.dir,178)
       key.shadow.needsUpdate=true
       return state

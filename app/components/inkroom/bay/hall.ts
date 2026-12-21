@@ -143,7 +143,7 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(shelves)
 
   // Desk, tapered legs, drawers and a curved leather chair.
-  box(0,-.088,0,6.4,.176,3.78,walnut,.027)
+  const desktop=box(0,-.088,0,6.4,.176,3.78,walnut,.027)
   box(0,-.19,0,6.28,.03,3.68,bronze,.006)
   box(0,-.32,0,6.12,.25,3.54,ebony,.025)
   for(const side of [-1,1]) {
@@ -214,7 +214,13 @@ export function hall(group:T.Group,shore:Shore) {
 
   const sun=new T.DirectionalLight()
   sun.castShadow=true
-  Object.assign(sun.shadow.camera,{left:-14,right:14,top:10,bottom:-10,near:.1,far:57})
+  // Enclose the entire 42 x 52 hall at every sun angle, including the
+  // ceiling above the side shelves and the wall behind the reading chair.
+  const radius=Math.ceil(Math.hypot(21.2,26.2,height/2+.2))
+  sun.target.position.set(0,middle,19.5)
+  group.add(sun.target)
+  Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:2*radius+2})
+  sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.bias=-.0003;sun.shadow.normalBias=.014
   const fill=new T.HemisphereLight(0xabcbee,0x718fbb)
   const lamp=new T.SpotLight(0xffcd91,3,6,1.14,.94,1.6)
@@ -224,15 +230,18 @@ export function hall(group:T.Group,shore:Shore) {
   lamp.shadow.normalBias=.003
   lamp.position.set(1.55,1.15,-.57)
   lamp.target.position.set(-.4,0,.34)
-  const bounce=new T.PointLight(0xffbd7a,1,4,1.8)
-  bounce.position.set(1.4,.82,.02)
-  shelves.receiveShadow=true
+  floor.setLamp(lamp,desktop)
+  shelves.castShadow=shelves.receiveShadow=true
   const rim=new T.DirectionalLight(0x8ecafc)
   rim.position.set(-6,3,-13)
   group.add(rim)
-  group.add(sun,fill,lamp,lamp.target,bounce)
+  group.add(sun,fill,lamp,lamp.target)
   return {
-    render:light.render,
+    conditions:bay.conditions,
+    render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
+      if(read<1)bay.captureSky(renderer)
+      light.render(renderer,scene,camera,read)
+    },
     quality(level:number) {
       light.quality(level)
       floor.quality(level)
@@ -248,13 +257,12 @@ export function hall(group:T.Group,shore:Shore) {
       darkness.value=night
       for(const mat of polished)mat.envMapIntensity=1.24-.79*night
       light.night(night)
-      sun.position.copy(dir).multiplyScalar(25)
+      sun.position.copy(sun.target.position).addScaledVector(dir,radius+1)
       sun.color.copy(sunColor);sun.intensity=direct
       fill.color.copy(skyLight)
       fill.intensity=1.63-night*.92
       rim.intensity=.35*night
       lamp.intensity=.2+1.85*lamplight
-      bounce.intensity=.22+.44*lamplight
       return true
     },
     move(seconds:number,read:number) {

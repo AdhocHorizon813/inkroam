@@ -114,6 +114,7 @@ export function hillside(group:T.Group,grid:T.PlaneGeometry,material:T.ShaderMat
     const w=pine?.23*h:.62*h
     box(x,y+.18*h,z,.075,.68*h,.075,0x554435)
     crown(x,y+.63*h,z,w,h*(pine?.98:.69),w,pine?0x234236:0x456131,rng()*6)
+    if(pine)crown(x,y+.91*h,z,w*.68,h*.75,w*.68,0x315745,x)
     if(!pine) crown(x+w*.25,y+.56*h,z+w*.19,w*.82,h*.49,w*.8,0x36532b,rng()*6)
   }
 
@@ -173,6 +174,15 @@ export function hillside(group:T.Group,grid:T.PlaneGeometry,material:T.ShaderMat
     block(0,base,2.63,span+.19,.1,2.38,plaster)
     block(0,base+.18,3.76,span,.035,.035,steel)
     for(const x of [-edge,0,edge])block(x,base+.11,3.76,.032,.16,.032,steel)
+    // Timber sunshade over the sitting terrace and a planted parapet.
+    if(i%3!==0){
+      for(const x of [-edge+.16,-edge+1.02])block(x,base+.26,3.61,.024,.43,.024,wood)
+      for(let k=0;k<8;k++)block(-edge+.1+k*.14,base+.48,3.4,.039,.027,.51,wood)
+      block(-edge+.59,base+.45,3.61,1.03,.029,.034,wood)
+    }
+    block(edge-.48,base+.093,3.54,.76,.091,.19,stone)
+    block(edge-.48,base+.19,3.54,.72,.14,.17,0x466332)
+    block(-.38,base+.24,1.49,.043,.065,.052,0xffd9a4,.48,warm)
     const floors=rng()<.72?2:1
     for(let j=0;j<floors;j++){
       const y=base+.49*j,u=j?span*.13:0,v=3.13-j*.26,w=j?span*.68:span

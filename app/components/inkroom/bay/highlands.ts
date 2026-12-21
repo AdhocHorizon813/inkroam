@@ -103,6 +103,10 @@ const fragmentShader=`
       float d=abs(verge.x);
       float edge=smoothstep(.54-aa,.54+aa,d);
       vec3 asphalt=mix(vec3(.053,.056,.062),vec3(.26,.24,.21),edge);
+      float dash=step(.51,fract(verge.z*1.25));
+      float lines=min(abs(d-.45),d+1.-dash);
+      asphalt=mix(asphalt,vec3(.82,.74,.53),
+        (1.-smoothstep(.013-aa,.013+aa,lines))*(1.-smoothstep(.018,.16,aa)));
       surface=mix(surface,asphalt,1.-smoothstep(.66-aa,.66+aa,d));
     }
     #endif
@@ -120,14 +124,18 @@ const fragmentShader=`
     float veil=1.-exp(-max(0.,dist-175.)*.00128);
     float mist=exp(-max(0.,h)*.047)*(.18+.13*dusk)*smoothstep(145.,370.,dist);
     vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
-    vec3 col=mix(foliage,air,clamp(veil+mist,0.,.94));
+    float snow=climate.w*smoothstep(.53,.91,n.y);
+    foliage=mix(foliage,skyLight*vec3(.73,.83,.96)*(.82-.73*night),snow*.89);
+    vec3 col=mix(foliage,air,airDepth*clamp(veil+mist,0.,.94));
     float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
     vec4 cloud=mountainAir((world-surveyPoint(cameraPosition))/dist,dist,air,jitter,false);
-    gl_FragColor=vec4(col*cloud.a+cloud.rgb,1.);
+    gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
     #include <colorspace_fragment>
   }`
 
 export function hinterland(group:T.Group,state:BayWeather){
+  // The terrain, villas and lamp halos share a separate marching budget.
+  const air={...state,cloudPrecision:state.mountainPrecision}
   for(const side of [-1,1]){
     const south=side<0
     const cols=south?960:410,rows=south?376:188
@@ -146,7 +154,7 @@ export function hinterland(group:T.Group,state:BayWeather){
     const material=new T.ShaderMaterial({
       defines:south?{SOUTH_BANK:1}:{},
       uniforms:{
-        ...state,heights:{value:heights},
+        ...air,heights:{value:heights},
         uvScale:{value:new T.Vector2(side/1840,side/870)},
         gridSize:{value:new T.Vector2(cols+1,rows+1)},
       },
@@ -194,7 +202,7 @@ export function hinterland(group:T.Group,state:BayWeather){
             #include <logdepthbuf_vertex>
           }`,
       })
-      hillsideLights(group,state,hillside(group,grid,buildings))
+      hillsideLights(group,air,hillside(group,grid,buildings))
     }
     grid.computeVertexNormals()
     for(let i=0;i<p.count;i++){
@@ -234,6 +242,7 @@ function hillsideLights(group:T.Group,state:BayWeather,{points,lamps}:ReturnType
         }
         vec3 delta=position-surveyPoint(cameraPosition);
         float pass=mountainAir(normalize(delta),length(delta),vec3(0.),.5,true).a;
+        pass*=exp(-climate.y*length(delta)*.008);
         float footprint=screen*projectionMatrix[1][1]*.5*lamp.x*surveyScale/gl_Position.w;
         gl_PointSize=clamp(footprint*3.8,4.,22.);
         vec3 tint=mix(vec3(1.,.39,.12),vec3(1.,.86,.68),lamp.y*lamp.y);

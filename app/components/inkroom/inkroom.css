@@ -113,6 +113,18 @@ dialog.inkroom[open] {
 .ir-setting button span::before { content:''; display:block; width:18px; height:18px; background:#fff9ee; border-radius:50%; transition:transform .25s ease; }
 .ir-setting button[aria-checked=true] span { background:#d79857; }
 .ir-setting button[aria-checked=true] span::before { transform:translateX(16px); }
+.ir-panel .ir-setting .ir-environment-link { width:100%; display:flex; justify-content:space-between; padding-inline:0 12px; }
+.ir-environment-link b { font-size:1.35em; font-weight:400; }
+.ir-panel.ir-environment { width:min(386px,100% - 36px); }
+.ir-environment small { display:block; line-height:1.6; opacity:.78; }
+.ir-precision { flex-wrap:wrap; font-size:14px; border-top:1px solid #fff2; padding:5px 0; }
+.ir-precision span { margin-right:auto; }
+.ir-panel .ir-precision button { padding-inline:6px; min-width:44px; font-variant-numeric:tabular-nums; }
+.ir-precision + small { padding-top:8px; border-top:1px solid #fff2; }
+@media(max-width:380px) { .ir-precision span { flex-basis:100%; } }
+.ir-weather { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:0 16px; margin:10px 0; border-bottom:1px solid #fff2; }
+.ir-weather .ir-setting { border-bottom:0; margin:0; font-size:14px; }
+.ir-weather .ir-setting:last-child:nth-child(odd) { grid-column:1/-1; }
 .ir-panel input[type=range] {
   display:block; width:100%; height:26px; margin:0; padding:0; appearance:none; cursor:pointer;
   background:linear-gradient(to right,#f6c487 var(--ir-fill),#fff4 var(--ir-fill)) center / 100% 4px no-repeat;

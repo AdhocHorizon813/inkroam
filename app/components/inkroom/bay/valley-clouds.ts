@@ -3,6 +3,11 @@ import type * as T from 'three'
 import type { bayDaylight } from './daylight'
 
 export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
+  climate:T.IUniform<T.Vector4>
+  linked:T.IUniform<number>
+  airDepth:T.IUniform<number>
+  cloudPrecision:T.IUniform<number>
+  mountainPrecision:T.IUniform<number>
   weather:T.IUniform<T.Data3DTexture>
   seconds:T.IUniform<number>
   detail:T.IUniform<number>
@@ -12,6 +17,8 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
 export const valleyClouds=`
   ${surveyGLSL}
   uniform highp sampler3D weather;
+  uniform vec4 climate;
+  uniform float airDepth,cloudPrecision;
   uniform float seconds,detail,night,dusk;
   uniform vec3 skyLight,sunLight,horizon,solar,moon;
   const float earth=6371.;
@@ -46,16 +53,21 @@ export const valleyClouds=`
     body-=.31*(1.-profile);
     if(body<.44)return 0.;
     vec4 edge=textureLod(weather,w*.214+vec3(.0,-seconds*.007,.0),0.);
-    body+=.18*(edge.g-.47)+.12*(edge.b-.47)+.10*(edge.a-.5);
-    if(fine && detail>.5){
+    // At wider intervals, fade details smaller than a marching step.
+    float fineWeight=smoothstep(.2,.95,cloudPrecision);
+    body+=(.46+.54*fineWeight)*(.18*(edge.g-.47)+.12*(edge.b-.47)+.10*(edge.a-.5));
+    if(fine && detail>.5 && cloudPrecision>.25){
       vec4 small=textureLod(weather,w.zxy*.63+edge.rgb*.061,0.);
-      body+=.105*(small.g-.47)+.076*(small.b-.47);
-      if(detail>1.)body+=.058*(textureLod(weather,w*1.72+small.agr*.048,0.).g-.47);
+      body+=fineWeight*(.105*(small.g-.47)+.076*(small.b-.47));
+      if(detail>1. && cloudPrecision>.5)body+=.058*(textureLod(weather,w*1.72+small.agr*.048,0.).g-.47);
     }
-    return smoothstep(.608,.773,body)*profile;
+    float soften=.038*(1.-fineWeight);
+    return smoothstep(.608-soften,.773+soften,body)*profile;
   }
   float opticalDepth(vec3 p,vec3 light){
-    int taps=detail>1.?10:detail>.5?6:3;
+    // Ease off the secondary march more gradually to preserve self-shadow.
+    float budget=detail>1.?10.:detail>.5?6.:3.;
+    int taps=max(2,int(floor(budget*sqrt(cloudPrecision)+.5)));
     float depth=0.,prev=0.;
     for(int i=0;i<taps;i++){
       float t=(float(i)+1.)/float(taps);
@@ -136,7 +148,10 @@ export const valleyClouds=`
     vec3 mist=mix(skyLight*vec3(.26,.31,.38)+horizon*.10,
                   vec3(.023,.026,.066)+dusk*vec3(.093,.062,.11),night);
     float stepSize=detail>1.?.103:detail>.5?.18:.36;
-    stepSize=min(stepSize,.092/max(.01,abs(ray.y)));
+    // Precision controls samples per kilometre, not opacity. ds below
+    // still integrates the full distance for the sky, terrain and lights.
+    stepSize=min(stepSize,.092/max(.01,abs(ray.y)))/cloudPrecision;
+    jitter=.5+(jitter-.5)*cloudPrecision;
     float t=floor(start/stepSize)*stepSize;
     for(int i=0;i<800;i++){
       if(t>=end || air.a<.004)break;
@@ -148,7 +163,7 @@ export const valleyClouds=`
       p.y=base+ray.y*d+.5*d*d/earth;
       float h;
       float rho=density(p,true,h)*4.8*(1.-smoothstep(66.,79.,d));
-      float fog=valleyDensity(worldPos)*.41;
+      float fog=airDepth*valleyDensity(worldPos)*.41;
       float total=rho+fog;
       if(total<.0005)continue;
       float pass=exp(-total*ds);
