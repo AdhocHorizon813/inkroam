@@ -11,7 +11,7 @@ featured: true
 draft: false
 ---
 
-![Discover Unknown Unknowns 配图](/images/posts/discover-unknown-unknowns/discover-unknown-unknowns.jpg)
+![Discover Unknown Unknowns 配图](/images/posts/discover-unknown-unknowns/discover-unknown-unknowns.png)
 
 今天晚上，我向 ChatGPT 询问 Power Nap。
 
