@@ -6,7 +6,7 @@ tags: [科幻, AI, 哲学]
 readingTime: 24 分钟
 aiGenerated: true
 aiAssisted: false
-pinned: true
+pinned: false
 featured: true
 draft: false
 ---
