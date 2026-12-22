@@ -11,6 +11,8 @@ featured: true
 draft: false
 ---
 
+![Discover Unknown Unknowns 配图](/images/posts/discover-unknown-unknowns/discover-unknown-unknowns.jpg)
+
 今天晚上，我向 ChatGPT 询问 Power Nap。
 
 Power Nap，通常被称为能量小睡，指的是持续约 10～20 分钟的短时间睡眠。与传统午睡不同，它追求的不是睡得足够久，而是快速恢复精力。短时间的小睡更有可能在浅睡眠阶段结束，从而减轻睡眠惯性，也就是醒来之后昏昏沉沉的状态。
