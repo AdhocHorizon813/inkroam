@@ -1,6 +1,7 @@
 import { shadowVertex,castCoordinates,shadowFragment,receiveSun } from './shadows'
 import * as T from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { furnitureOcclusion } from './furniture'
 
 // Vertical blur approximates the long specular streaks seen at grazing
 // angles on varnished oak. The joints and grain stay in world space.
@@ -9,6 +10,7 @@ const shader = {
   uniforms:{
     color:{value:null}, textureMatrix:{value:null}, tDiffuse:{value:null},
     lampOrigin:{value:new T.Vector3()},deskMin:{value:new T.Vector3()},deskMax:{value:new T.Vector3()},
+    contactShadows:{value:true},furnitureMap:{value:null},furnitureArea:{value:new T.Vector4()},
     sunColor:{value:new T.Color()},skyLight:{value:new T.Color()},
     radiance:{value:null}, detail:{value:1}, sunDir:{value:new T.Vector3()},ceilingY:{value:0},direct:{value:0},night:{value:1}, mirror:{value:1},
   },
@@ -54,6 +56,9 @@ const shader = {
       #endif
     }
     uniform sampler2D tDiffuse,radiance;
+    uniform bool contactShadows;
+    uniform sampler2D furnitureMap;
+    uniform vec4 furnitureArea;
     uniform float detail;
     uniform float night,mirror,direct,ceilingY;
     uniform vec3 sunDir,sunColor,skyLight;
@@ -99,7 +104,15 @@ const shader = {
       }
       float falloff=1.-smoothstep(-4.,24.,world.z)*.88;
       vec3 scatter=band*band*vec3(.92,1.08,1.32)*night*frame;
-      vec3 col=oak*(.28+.6*falloff)+(light*mix(.36,.71,night)+scatter*.18)*fresnel*falloff;
+      float visibility=1.;
+      if(contactShadows){
+        vec2 uv=(world.xz-furnitureArea.xy)*furnitureArea.zw;
+        vec2 edgeDist=min(uv,1.-uv);
+        float fade=smoothstep(0.,.14,min(edgeDist.x,edgeDist.y));
+        visibility-=.9*fade*texture2D(furnitureMap,uv).r;
+      }
+      vec3 col=oak*(.28+.6*falloff)*visibility
+        +(light*mix(.36,.71,night)+scatter*.18)*fresnel*falloff*mix(visibility,1.,mirror);
       vec2 aperture=world.xy+sunDir.xy*(world.z+6.5)/max(-sunDir.z,.001);
       float beam=(1.-smoothstep(ceilingY-.11,ceilingY+.06,aperture.y))*(1.-smoothstep(20.52,20.78,abs(aperture.x)));
       // Only the corresponding direct light is occluded. Reflected light
@@ -137,13 +150,27 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
     target.setSize(Math.round(width*Math.min(aspect,1)),Math.round(width/Math.max(aspect,1)))
     render.call(this,renderer,scene,camera,geometry,material,drawGroup)
   }
-  floor.userData.disposeRoom=()=>target.dispose()
+  let furniture:T.Mesh[]=[]
+  let occlusion:ReturnType<typeof furnitureOcclusion> | undefined
+  floor.userData.disposeRoom=()=>{
+    occlusion?.texture.dispose()
+    target.dispose()
+  }
   return {
-    setLamp(lamp:T.SpotLight,desktop:T.Object3D){
+    setLamp(lamp:T.SpotLight,desktop:T.Object3D,parts:T.Mesh[]){
+      furniture=parts
       const bounds=new T.Box3().setFromObject(desktop)
       uniforms.lampOrigin!.value=lamp.position
       uniforms.deskMin!.value=bounds.min
       uniforms.deskMax!.value=bounds.max
+    },
+    contactShadows(enabled:boolean){
+      if(enabled && !occlusion){
+        occlusion=furnitureOcclusion(furniture,floorY)
+        uniforms.furnitureMap!.value=occlusion.texture
+        uniforms.furnitureArea!.value=occlusion.area
+      }
+      uniforms.contactShadows!.value=enabled
     },
     quality(level:number) { width=[0,896,1920][level]!; uniforms.detail!.value=level },
     time(amount:number,direct:number,dir:T.Vector3,sunColor:T.Color,skyLight:T.Color) {

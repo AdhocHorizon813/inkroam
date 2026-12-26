@@ -1,9 +1,11 @@
 import * as T from 'three'
+import { floorY } from './survey'
+import { rainGlass } from './rain-glass'
 
 // Resolve scene-linear light once, before the reading layer and controls.
 // Reconstruct view-space distances so contact shadows stay attached as the
 // camera moves from the entrance to the desk.
-export function lighting(group:T.Group){
+export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number){
   const frame=new T.WebGLRenderTarget(1,1,{
     type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),
     minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true,
@@ -12,7 +14,9 @@ export function lighting(group:T.Group){
   const uniforms={
     image:{value:frame.texture},depth:{value:frame.depthTexture},
     logFar:{value:1},invProjection:{value:new T.Matrix4()},pixels:{value:size},
-    reading:{value:0},night:{value:1},detail:{value:1},
+    reading:{value:0},night:{value:1},detail:{value:1},contactShadows:{value:true},
+    glass:{value:glass},paneY:{value:new T.Vector2(floorY+.12,ceilingY-.14)},
+    eyeAxes:{value:new T.Matrix3()},eye:{value:new T.Vector3()},post:{value:true},
   }
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
     uniforms,depthTest:false,depthWrite:false,
@@ -28,12 +32,14 @@ export function lighting(group:T.Group){
       uniform vec2 pixels;
       uniform mat4 invProjection;
       uniform float reading,night,detail,logFar;
+      uniform bool contactShadows,post;
       vec3 positionAt(vec2 uv){
         float z=texture2D(depth,uv).r;
         // Invert Three's perspective log depth along the view-space ray.
         vec3 ray=(invProjection*vec4(uv*2.-1.,0.,1.)).xyz;
         return ray*((exp2(z*logFar)-1.)/-ray.z);
       }
+      ${rainGlass}
       vec3 neighbor(vec3 p,vec2 offset){
         vec3 a=positionAt(st+offset)-p,b=p-positionAt(st-offset);
         return abs(a.z)<abs(b.z)?a:b;
@@ -66,15 +72,18 @@ export function lighting(group:T.Group){
         vec3 p=positionAt(st);
         vec3 raw=textureLod(image,st,0.).rgb;
         vec3 col=raw;
-        if(p.z> -154.) col*=contact(p);
-        // Keep emission in the linear buffer. Glass, moonlight and bridge
-        // lamps spread into neighbouring pixels without lifting black levels.
-        vec3 bloom=halo(st,2.)*.24+halo(st,3.5)*.34+halo(st,5.)*.46;
-        col+=bloom*.41*night*night*smoothstep(24.,47.,-p.z);
-        vec2 lens=st-.5;
-        col*=1.-dot(lens,lens)*.48;
-        vec3 shoulder=max(col-.74,0.);
-        col=min(col,vec3(.74))+.26*shoulder/(shoulder+.26);
+        if(glass.x>.001 && eye.z> -6.27)col=wetPane(col,st,p);
+        if(post){
+          if(contactShadows && p.z> -154.) col*=contact(p);
+          // Keep emission in the linear buffer. Glass, moonlight and bridge
+          // lamps spread into neighbouring pixels without lifting black levels.
+          vec3 bloom=halo(st,2.)*.24+halo(st,3.5)*.34+halo(st,5.)*.46;
+          col+=bloom*.41*night*night*smoothstep(24.,47.,-p.z);
+          vec2 lens=st-.5;
+          col*=1.-dot(lens,lens)*.48;
+          vec3 shoulder=max(col-.74,0.);
+          col=min(col,vec3(.74))+.26*shoulder/(shoulder+.26);
+        }
         gl_FragColor=vec4(mix(col,raw,reading),1.);
         #include <colorspace_fragment>
       }`,
@@ -95,12 +104,17 @@ export function lighting(group:T.Group){
       if(samples!==frame.samples)frame.dispose()
       frame.samples=samples
     },
+    contactShadows(enabled:boolean){uniforms.contactShadows.value=enabled},
     night(amount:number){uniforms.night.value=amount},
     render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
-      if(read===1 || !uniforms.detail.value || !renderer.extensions.has('EXT_color_buffer_float')){
+      const hdr=renderer.extensions.has('EXT_color_buffer_float')
+      uniforms.post.value=!!uniforms.detail.value && hdr
+      const wet=glass.x>.001 && camera.position.z> -6.27
+      if(read===1 || (!uniforms.post.value && !wet)){
         renderer.render(scene,camera)
         return
       }
+      if(!hdr)frame.texture.type=T.UnsignedByteType
       renderer.getDrawingBufferSize(size)
       frame.setSize(size.x,size.y)
       uniforms.logFar.value=Math.log2(camera.far+1)
@@ -108,6 +122,8 @@ export function lighting(group:T.Group){
       uniforms.reading.value=read
       renderer.setRenderTarget(frame)
       renderer.render(scene,camera)
+      uniforms.eyeAxes.value.setFromMatrix4(camera.matrixWorld)
+      uniforms.eye.value.setFromMatrixPosition(camera.matrixWorld)
       renderer.setRenderTarget(null)
       renderer.render(quad,screen)
     },

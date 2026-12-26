@@ -134,6 +134,7 @@ const fragmentShader=`
   }`
 
 export function hinterland(group:T.Group,state:BayWeather){
+  let road:Pick<ReturnType<typeof hillside>,'track'|'ground'> | undefined
   // The terrain, villas and lamp halos share a separate marching budget.
   const air={...state,cloudPrecision:state.mountainPrecision}
   for(const side of [-1,1]){
@@ -202,7 +203,9 @@ export function hinterland(group:T.Group,state:BayWeather){
             #include <logdepthbuf_vertex>
           }`,
       })
-      hillsideLights(group,air,hillside(group,grid,buildings))
+      const hill=hillside(group,grid,buildings)
+      hillsideLights(group,air,hill)
+      road={track:hill.track,ground:hill.ground}
     }
     grid.computeVertexNormals()
     for(let i=0;i<p.count;i++){
@@ -214,6 +217,7 @@ export function hinterland(group:T.Group,state:BayWeather){
     mesh.userData.disposeRoom=()=>heights.dispose()
     group.add(mesh)
   }
+  return road!
 }
 
 // Only physical light fixtures contribute halos in the distance.

@@ -2,6 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { paint, random, timber } from '../landscape'
 import { oakFloor } from './floor'
+import type { Conditions } from './conditions'
 import { lighting } from './lighting'
 import { shadowSize } from './shadows'
 import { floorY, surveyScale, waterLevel, eyeY } from './survey'
@@ -12,9 +13,9 @@ export { fly } from './flight'
 export { loadShore } from './shore'
 
 export function hall(group:T.Group,shore:Shore) {
-  const light=lighting(group)
   const bay=waterfront(group,shore)
   const ceilingY=10.7
+  const light=lighting(group,bay.glass,ceilingY)
   const height=ceilingY-floorY, middle=(floorY+ceilingY)/2
   const floor=oakFloor(group,bay.radiance,floorY,ceilingY)
   const rng=random(8721)
@@ -143,6 +144,7 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(shelves)
 
   // Desk, tapered legs, drawers and a curved leather chair.
+  const firstFurniture=group.children.length
   const desktop=box(0,-.088,0,6.4,.176,3.78,walnut,.027)
   box(0,-.19,0,6.28,.03,3.68,bronze,.006)
   box(0,-.32,0,6.12,.25,3.54,ebony,.025)
@@ -169,6 +171,7 @@ export function hall(group:T.Group,shore:Shore) {
   }
   back.computeVertexNormals()
   mesh(back,leather,0,.095,3.06)
+  const furniture=group.children.slice(firstFurniture).filter((part):part is T.Mesh=>part instanceof T.Mesh)
   // Scale the small desktop items about their own contact points.
   const firstProp=group.children.length
   for(let i=0;i<3;i++){
@@ -230,16 +233,21 @@ export function hall(group:T.Group,shore:Shore) {
   lamp.shadow.normalBias=.003
   lamp.position.set(1.55,1.15,-.57)
   lamp.target.position.set(-.4,0,.34)
-  floor.setLamp(lamp,desktop)
+  floor.setLamp(lamp,desktop,furniture)
   shelves.castShadow=shelves.receiveShadow=true
   const rim=new T.DirectionalLight(0x8ecafc)
   rim.position.set(-6,3,-13)
   group.add(rim)
   group.add(sun,fill,lamp,lamp.target)
   return {
-    conditions:bay.conditions,
+    weatherStep:bay.weatherStep,
+    conditions(value:Conditions,instant=false){
+      bay.conditions(value,instant)
+      floor.contactShadows(value.contactShadows)
+      light.contactShadows(value.contactShadows)
+    },
     render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
-      if(read<1)bay.captureSky(renderer)
+      if(read<1)bay.prepare(renderer,camera)
       light.render(renderer,scene,camera,read)
     },
     quality(level:number) {

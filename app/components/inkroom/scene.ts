@@ -65,6 +65,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let env=buildRoom(source)
   let minutes=990
   let weather=conditions()
+  let weatherStamp=-Infinity
   scene.add(env.group)
   let book: ReturnType<typeof makeBook> | undefined
   let edition:Edition | undefined
@@ -249,6 +250,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     if(disposed) return
     frame=requestAnimationFrame(tick)
     cb.clock(now)
+    // Changing cloud cover affects intensity, not shadow-map geometry.
+    if(env.id==='bay' && now-weatherStamp>=(reduced.matches || read===1?1000:66)){
+      weatherStamp=now
+      if(env.weatherStep(Date.now())){
+        env.time(minutes)
+        if(reduced.matches || read===1)dirty=true
+      }
+    }
     const dt=Math.min(100,now-last)/1000
     const resting=!motion && !duration && !drag
     if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')) || now-last<1000/[24,36,60][quality]! - 1)) return
@@ -490,7 +499,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     conditions(value:Conditions) {
       weather={...value}
       if(env.id!=='bay')return
-      env.conditions(weather)
+      env.conditions(weather,reduced.matches || read===1)
       env.time(minutes)
       renderer.shadowMap.needsUpdate=true
       dirty=true

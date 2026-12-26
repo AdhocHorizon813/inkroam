@@ -61,12 +61,12 @@ const water={
       vec2 chop=slope(p+swell*.095,vec2(.62,.78),1.27,2.4)+slope(p,vec2(-.94,.34),.69,2.91);
       vec2 micro=slope(p+chop*.05,vec2(.95,-.3),.31,3.13)+slope(p,vec2(.88,.47),.184,-4.);
       vec2 wave=swell*.58+chop*.48+micro*.36;
-      if(rainfall>.5){
+      if(rainfall>0.){
         vec2 cell=p*3.7;
         float age=fract(seconds*2.1+fract(dot(floor(cell),vec2(.419,.713))));
         vec2 delta=fract(cell)-.5;
         float rim=length(delta)-age*.47;
-        wave+=delta*exp(-abs(rim)*38.)*(1.-age)*9.*(1.-smoothstep(.13,.6,fwidth(cell.x)));
+        wave+=delta*exp(-abs(rim)*38.)*(1.-age)*9.*rainfall*(1.-smoothstep(.13,.6,fwidth(cell.x)));
       }
       float foam=0.;
       for(int i=0;i<FLEET_SIZE;i++){

@@ -8,14 +8,13 @@ export function precipitation(group:T.Group,seconds:T.IUniform<number>,night:T.I
   const rng=random(3119)
   const geometry=new T.BufferGeometry()
   geometry.setAttribute('position',new T.BufferAttribute(Float32Array.from({length:14000*3},()=>rng()),3))
-  const snow={value:0}
-  const drops=new T.Points(geometry,new T.ShaderMaterial({
-    uniforms:{seconds,night,snow},transparent:true,depthWrite:false,
+  const material=new T.ShaderMaterial({
+    uniforms:{seconds,night,snow:{value:0},amount:{value:0}},transparent:true,depthWrite:false,
     vertexShader:`
       #include <common>
       #include <logdepthbuf_pars_vertex>
       ${surveyGLSL}
-      uniform float seconds,snow;
+      uniform float seconds,snow,amount;
       varying float alpha;
       void main(){
         float speed=mix(23.,3.1,snow);
@@ -24,7 +23,8 @@ export function precipitation(group:T.Group,seconds:T.IUniform<number>,night:T.I
         vec3 span=vec3(174.,110.,174.);
         vec3 delta=mod(position*span+shift-cameraPosition,span)-span*.5;
         vec3 p=cameraPosition+delta;
-        alpha=1.-smoothstep(47.,86.,length(delta));
+        float density=fract(position.z*279.13);
+        alpha=(1.-smoothstep(47.,86.,length(delta)))*smoothstep(density-.08,density+.08,amount*1.16-.08);
         if((abs(p.x)<21. && p.z> -7. && p.z<46. && p.y<11.)
           || surveyPoint(p).y<${waterLevel} || length(delta)<5.)alpha=0.;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -44,12 +44,17 @@ export function precipitation(group:T.Group,seconds:T.IUniform<number>,night:T.I
           alpha*mix(.43*rain,.84*flake,snow));
         #include <colorspace_fragment>
       }`,
-  }))
-  drops.frustumCulled=false
-  drops.visible=false
-  group.add(drops)
-  return (rain:boolean,flakes:boolean)=>{
-    drops.visible=rain||flakes
-    snow.value=flakes?1:0
+  })
+  const flakes=material.clone()
+  flakes.uniforms={seconds,night,snow:{value:1},amount:{value:0}}
+  const rain=new T.Points(geometry,material),snow=new T.Points(geometry,flakes)
+  rain.frustumCulled=snow.frustumCulled=false
+  rain.visible=snow.visible=false
+  group.add(rain,snow)
+  return (rainfall:number,snowfall:number)=>{
+    rain.visible=rainfall>0
+    snow.visible=snowfall>0
+    material.uniforms.amount!.value=rainfall
+    flakes.uniforms.amount!.value=snowfall
   }
 }

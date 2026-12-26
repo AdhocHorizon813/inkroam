@@ -12,12 +12,17 @@ export const precisionLabels={
 export type PrecisionKey=keyof typeof precisionLabels
 export const precisions=[25,50,75,100] as const
 export type Precision=typeof precisions[number]
-export type Conditions=Record<Effect,boolean> & Record<PrecisionKey,Precision>
+export const performanceLabels={contactShadows:'接触阴影',traffic:'城市车流',windowDrops:'玻璃雨滴'}
+export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWeather',boolean> & Record<PrecisionKey,Precision>
 function precision(value:unknown){
   return precisions.find(p=>p===value)??100
 }
 export function conditions(saved?:Partial<Conditions>):Conditions{
   return {
+    contactShadows:saved?.contactShadows!==false,
+    traffic:saved?.traffic!==false,
+    windowDrops:saved?.windowDrops!==false,
+    autoWeather:saved?.autoWeather===true,
     cloudPrecision:precision(saved?.cloudPrecision),
     // Older profiles had one precision for both volume passes.
     mountainPrecision:precision(saved?.mountainPrecision===undefined ? saved?.cloudPrecision : saved.mountainPrecision),

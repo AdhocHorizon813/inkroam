@@ -8,8 +8,9 @@ import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { rates, useRoomClock } from './clock'
 import { loadSetting, settings, type Setting } from './settings'
-import { weatherLabels, conditions, toggleEffect, precisions, precisionLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
+import { weatherLabels, conditions, toggleEffect, precisions, precisionLabels, performanceLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
 import { ambienceLabels, startAmbience, type Ambience } from './ambience'
+import { weatherAt } from './bay/weather'
 import './inkroom.css'
 
 const props = defineProps<{ body: HTMLElement; title: string; date: string }>()
@@ -55,6 +56,10 @@ const start = originOf(props.body)
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
+const currentWeather=ref(weatherAt(Date.now()).label)
+const weatherControls=computed(()=> (Object.keys(weatherLabels) as Effect[]).filter(key=>
+  !weather.autoWeather || key==='blue' || key==='air' || key==='linked'))
+let weatherDisplayAt=0
 const baseURL=useRuntimeConfig().app.baseURL
 const sounds=shallowReactive<Partial<Record<Ambience,AbortController>>>({})
 const soundError=ref(false)
@@ -406,7 +411,13 @@ onMounted(async()=>{
     ])
     if(signal.aborted) return
     scene=createScene(canvas.value!,overlay.value!,{
-      clock:clock.frame,
+      clock:now=>{
+        clock.frame(now)
+        if(panel.value==='environment' && weather.autoWeather && now>=weatherDisplayAt){
+          currentWeather.value=weatherAt(Date.now()).label
+          weatherDisplayAt=now+1000
+        }
+      },
       busy:b=>{busy.value=b},
       preview:n=>{preview.value=n},
       changed:(n,one)=>{
@@ -516,6 +527,13 @@ onBeforeUnmount(()=>{
           </div>
           <small v-if="level===0">低画质使用预渲染倒影。切换到中或高画质可调节实时倒影。</small>
           <small v-else>精度按当前画质计算。画面卡顿时，建议先降低山体云雾精度。</small>
+          <div class="ir-weather" role="group" aria-label="画面效果">
+            <div v-for="(label,key) in performanceLabels" :key="key" class="ir-options ir-setting">
+              <span>{{ label }}</span>
+              <button role="switch" :aria-label="label" :aria-checked="weather[key]"
+                @click="weather[key]=!weather[key]; applyWeather()"><span /></button>
+            </div>
+          </div>
         </section>
         <section v-else-if="panel==='environment'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="天气与环境">
           <div class="ir-options">
@@ -523,13 +541,19 @@ onBeforeUnmount(()=>{
             <span>{{ setting==='bay'?'江湾 · 天气与环境':'环境音' }}</span>
           </div>
           <template v-if="setting==='bay'">
+            <div class="ir-options ir-setting">
+              <span>动态天气</span>
+              <button role="switch" aria-label="动态天气" :aria-checked="weather.autoWeather"
+                @click="weather.autoWeather=!weather.autoWeather; applyWeather()"><span /></button>
+            </div>
+            <small v-if="weather.autoWeather">江湾 · {{ currentWeather }}　每轮约 10 分钟，按现实时间演变。关闭后恢复手动天气。</small>
             <div class="ir-weather" role="group" aria-label="天气与光照">
-              <div v-for="(label,key) in weatherLabels" :key="key" class="ir-options ir-setting">
-                <span>{{ label }}</span>
-                <button role="switch" :aria-label="label" :aria-checked="weather[key]" @click="toggleWeather(key)"><span /></button>
+              <div v-for="key in weatherControls" :key="key" class="ir-options ir-setting">
+                <span>{{ weatherLabels[key] }}</span>
+                <button role="switch" :aria-label="weatherLabels[key]" :aria-checked="weather[key]" @click="toggleWeather(key)"><span /></button>
               </div>
             </div>
-            <small>雨、雪和两种初晴只能选一种。雾可叠加。</small>
+            <small v-if="!weather.autoWeather">雨、雪和两种初晴只能选一种。雾可叠加。</small>
             <small v-if="weather.blue">蓝调时刻已锁定暮色，关闭后恢复时钟光照。</small>
             <small v-if="!weather.linked">灯光按时刻变化，忽略天气对亮度的影响。</small>
           </template>

@@ -1,12 +1,14 @@
 import * as T from 'three'
 import { conditions, type Conditions } from './conditions'
 import { precipitation } from './precipitation'
+import { weatherCycle } from './weather'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
 import { valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
+import { traffic } from './traffic'
 import { observationWheel } from './observation-wheel'
 import { eyeY, eyeZ, surveyGLSL, surveyScale } from './survey'
 import { river } from './river'
@@ -76,6 +78,17 @@ export function waterfront(group:T.Group,shore:Shore) {
   panel.renderOrder=2
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night)
   let sky=conditions()
+  const cycle=weatherCycle()
+  // x = water remaining on the panes, y = rate of new impacts, z = time.
+  const glass=new T.Vector3()
+  function updateWeather(ms:number){
+    const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
+    uniforms.climate.value.set(cover,fog,wet,frost)
+    uniforms.rainfall.value=rain
+    precipitate(rain,snow)
+    glass.x=sky.windowDrops?film:0
+    glass.y=rain
+  }
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
@@ -86,7 +99,8 @@ export function waterfront(group:T.Group,shore:Shore) {
     uniforms.lamps.value.dispose()
   }
   exterior.add(panel)
-  district(exterior,shore.model,uniforms,probe.texture)
+  const mountain=district(exterior,shore.model,uniforms,probe.texture)
+  const drive=traffic(exterior,shore.model,mountain,uniforms)
   const sail=river(exterior,uniforms)
   const revolve=observationWheel(exterior)
   // Standard materials (boats and wheel) need the same distance law as
@@ -116,25 +130,32 @@ export function waterfront(group:T.Group,shore:Shore) {
   key.shadow.camera.updateProjectionMatrix()
   exterior.add(key,key.target)
   return {
+    glass,
+    weatherStep(ms:number){
+      if(!cycle.active)return false
+      updateWeather(ms)
+      return true
+    },
     radiance:uniforms.litOffices.value,
-    captureSky:probe.update,
+    prepare(renderer:T.WebGLRenderer,camera:T.Camera){
+      drive(uniforms.seconds.value,sky.traffic,camera)
+      probe.update(renderer)
+    },
     quality(level:number){
       uniforms.detail.value=level
       shadowSize(key,[1024,2048,4096][level]!)
     },
-    conditions(value:Conditions){
+    conditions(value:Conditions,instant=false){
       sky=conditions(value)
-      const cover=sky.rain ? .94 : sky.snow ? .87 : sky.cloudy ? .84
-        : (sky.clearingRain || sky.clearingSnow) ? .18 : 0
-      uniforms.climate.value.set(cover,sky.fog?1:0,sky.rain||sky.clearingRain?1:0,sky.snow||sky.clearingSnow?1:0)
+      const ms=Date.now()
+      cycle.set(sky,ms,instant)
+      updateWeather(ms)
       uniforms.cloudPrecision.value=sky.cloudPrecision/100
       uniforms.mountainPrecision.value=sky.mountainPrecision/100
       uniforms.riverPrecision.value=sky.riverPrecision/100
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0
       uniforms.linked.value=sky.linked?1:0
-      uniforms.rainfall.value=sky.rain?1:0
-      precipitate(sky.rain,sky.snow)
       probe.invalidate()
     },
     time(minutes:number){
@@ -155,6 +176,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     move(seconds:number,read:number){
       exterior.visible=read<1
       uniforms.seconds.value=seconds
+      glass.z=seconds
       sail(seconds,uniforms.night.value)
       revolve(seconds,uniforms.night.value)
     },

@@ -774,12 +774,7 @@ for s in [-1,1]:
         lamp(*p,normal.x,normal.y)
 for y in range(-76,14):
     beam(span(y,0,.009),span(y+.5,0,.009),.013,ivory)
-    if rand()>.39: continue
-    side=pick([-1,1])
-    line=[y+.18,y+.4,y+.62]
-    sweep(line,span,rectangle(side*.39-.096,side*.39+.096,.006,.087),pick([steel,ivory,carbon,rust]))
-    sweep([y+.29,y+.51],span,rectangle(side*.39-.082,side*.39+.082,.087,.132),glass[0])
-    beam(span(y+.4+side*.226,side*.32,.066),span(y+.4+side*.226,side*.46,.066),.015,white if side<0 else red)
+# Vehicles follow the packed asphalt strips at runtime (bay/traffic.ts).
 
 # Paired steel arches and vertical hangers over the shipping channel.
 a,b=-41,-12

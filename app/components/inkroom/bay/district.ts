@@ -64,7 +64,7 @@ function chamferedBox(){
 
 export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCapture:T.Texture){
   const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
-  hinterland(group,state)
+  const mountain=hinterland(group,state)
   const records=new Int16Array(model)
   const counts=[0,0,0,0,0,0,0]
   for(let i=0;i<records.length;i+=8){
@@ -295,4 +295,5 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
   surface.setIndex(faces)
   surface.computeVertexNormals()
   place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose()}
+  return mountain
 }

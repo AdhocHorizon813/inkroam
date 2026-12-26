@@ -201,5 +201,5 @@ export function hillside(group:T.Group,grid:T.PlaneGeometry,material:T.ShaderMat
     if(rng()<.6) tree(X(-edge-.54,3.7),Z(-edge-.54,3.7))
   }
   finish()
-  return {points,lamps}
+  return {points,lamps,track,ground}
 }
