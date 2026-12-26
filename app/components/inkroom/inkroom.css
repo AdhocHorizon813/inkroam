@@ -192,6 +192,19 @@ dialog.inkroom[open] {
 .ir-settings span { margin-right:auto; }
 .ir-settings button { min-width:min(56px,15vw); padding-inline:6px; }
 .ir-settings button[aria-busy=true] { opacity:.65; }
+.ir-shell > .ir-toolbar {
+  transition:translate .31s var(--slide),opacity .22s ease,visibility .31s;
+}
+.ir-shell > .ir-toolbar[inert] {opacity:0;visibility:hidden;pointer-events:none}
+.ir-shell > .ir-top[inert] {translate:0 -14px}
+.ir-shell > .ir-bottom[inert] {translate:0 28px}
+.ir-bottom button.ir-write {overflow:hidden;max-width:76px}
+.ir-bottom button.ir-write-enter-active,.ir-bottom button.ir-write-leave-active {
+  transition:max-width .3s var(--slide),min-width .3s var(--slide),padding .3s var(--slide),opacity .2s,translate .3s var(--slide);
+}
+.ir-shell .ir-bottom button.ir-write-enter-from,.ir-shell .ir-bottom button.ir-write-leave-to {
+  min-width:0;max-width:0;padding-inline:0;opacity:0;translate:0 7px;pointer-events:none;
+}
 @media(max-width:540px){
   .ir-bottom .ir-write{position:absolute;bottom:54px;right:0;background:#352b27ed!important}
 }

@@ -72,6 +72,9 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let book: ReturnType<typeof makeBook> | undefined
   let edition:Edition | undefined
   let page=0, w=1, h=1, single=false, quality=1
+  let drawer:HTMLElement|undefined
+  let readingWidth=1,readingHeight=1
+  let framing=false
   let view:CameraView='room'
   let browsing=false
   let flight:ReturnType<typeof fly>|undefined
@@ -103,7 +106,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     book?.view(read,false)
   }
   function show() {
-    if(disposed || browsing || flight || !book || !edition || view!=='read' || duration || drag || motion) return
+    if(disposed || browsing || flight || !book || !edition || view!=='read' || (duration && !framing) || drag || motion) return
     const n=spread(page)
     // A sliver of the facing leaf can still be visible beside the scratchpad.
     const leaves=printSpread(overlay,camera,book,edition,w,h,[n,n+1])
@@ -133,14 +136,21 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     const scale=env.id==='bay' ? .28*unitsPerMetre/W : 1
     book?.book.scale.setScalar(scale)
     const x=single?(page%2?1:-1)*W/2:0
-    const marginY=Math.max(.53,1-128/h)
-    const distance=Math.max(H/marginY,(single?W:W*2)/(ratio*.946))/(2*k)
+    // Frame the visible page beside the drawer without reallocating the
+    // WebGL buffer or stretching the typeset overlay on every frame.
+    const marginY=Math.max(.53,1-128/readingHeight)
+    const unitsPerPixel=Math.max(H/(readingHeight*marginY),(single?W:W*2)/(readingWidth*.946))
+    const distance=unitsPerPixel*h/(2*k)
     const eye=view==='read'?new T.Vector3(x*scale,(.17+distance)*scale,Z)
       :view==='desk'?new T.Vector3(0,2.72,2.85).multiplyScalar(Math.max(1,1.22/ratio))
       :new T.Vector3(-.1,2.28,5.18+Math.max(0,1.1-ratio)*2.85)
     const look=view==='read'?new T.Vector3(x*scale,.15*scale,Z)
       :view==='desk'?new T.Vector3(0,.12,.39)
       :new T.Vector3(-.1,1.015,-.72)
+    if(view==='read' && drawer){
+      const offset=new T.Vector3(w-readingWidth,0,h-readingHeight).multiplyScalar(.5*unitsPerPixel*scale)
+      eye.add(offset);look.add(offset)
+    }
     if(env.id==='city' && view==='room') {
       eye.set(-2.08-narrow*1.13,2.14+narrow*.23,6.55+narrow*.85)
       look.set(-.79-narrow*1.34,.87-narrow*.15,-.7)
@@ -191,17 +201,24 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     if(duration){yaw=fromYaw*(1-t);pitch=fromPitch*(1-t)}
     orient()
     read=T.MathUtils.lerp(fromRead,!browsing && view==='read'?1:0,t)
-    book?.view(read,false)
-    renderer.shadowMap.needsUpdate=true
+    if(framing)show()
+    else {
+      book?.view(read,false)
+      renderer.shadowMap.needsUpdate=true
+    }
   }
-  function refresh(instant=false) {
-    hide()
-    single=view==='read' && (w/h<1.21 || w<752)
+  function refresh(instant=false,slide=false) {
+    framing=slide && read===1 && view==='read' && !!overlay.childElementCount
+    if(!framing)hide()
+    readingWidth=drawer && w>h ? Math.max(1,w-drawer.offsetWidth) : w
+    readingHeight=drawer && w<=h ? Math.max(1,h-drawer.offsetHeight) : h
+    single=view==='read' && (readingWidth/readingHeight<1.21 || readingWidth<752)
     cb.changed(page,single)
     fromTarget.copy(target); fromEye.copy(camera.position)
     fromRead=read; fromFov=camera.fov
     started=performance.now()
     duration=instant || reduced.matches?0:env.id==='bay' && (fromEye.z>8 || view==='room')?1550:680
+    if(slide && duration)duration=360
     if(!duration) { pose(1);show() }
     else {fromYaw=yaw;fromPitch=pitch}
     dirty=true
@@ -333,7 +350,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     if(duration) {
       const t=clamp((now-started)/duration)
       pose(ease(t))
-      if(t===1) {duration=0;show()}
+      if(t===1) {duration=0;framing=false;show()}
     }
     if(motion) motion(now)
     else if(drag?.ready) bend(drag.fraction,destination(drag.dir))
@@ -492,10 +509,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       }
       return
     }
-    const dir=(single?x>.5:hit?hit.point.x>0:x>.5)?1:-1
+    const dir=(single?e.clientX>readingWidth/2:hit?hit.point.x>0:x>.5)?1:-1
     if(!can(dir)) return
     canvas.setPointerCapture(e.pointerId)
-    const d={start:e.timeStamp,id:e.pointerId,x:e.clientX,dir,fraction:0,width:w*(view==='room'?.32:.7),ready:false,edge:y>.5?1:-1}
+    const d={start:e.timeStamp,id:e.pointerId,x:e.clientX,dir,fraction:0,width:readingWidth*(view==='room'?.32:.7),ready:false,edge:e.clientY>readingHeight/2?1:-1}
     if(single && spread(destination(dir))===spread(page)) {
       drag=d
       return
@@ -545,6 +562,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   return {
     setEdition,jump,flip,changeRoom,freeWorld,capture,
     takeBook,
+    notes(element?:HTMLElement){
+      drawer=element
+      if(view==='read' && !disposed)refresh(false,true)
+    },
     reverse(value:boolean){
       if(env.id==='bay' && browsing){env.library.reverse(value);dirty=true}
     },

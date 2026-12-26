@@ -27,6 +27,8 @@ const stage = ref<HTMLElement>()
 const shell = ref<HTMLElement>()
 const view = ref<CameraView>('room')
 const writing=ref(false)
+const notebook=ref<InstanceType<typeof RoomNotes>>()
+watch(writing,open=>scene?.notes(open?notebook.value?.drawer:undefined),{flush:'post'})
 const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
 const player = inject(musicPlayerKey, null)
 const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|null>(null)
@@ -512,7 +514,7 @@ onBeforeUnmount(()=>{
       <canvas ref="canvas" aria-hidden="true" @click="canvasClick" />
       <RoomShelf v-if="browsing && scene" ref="shelf" :scene="scene" @leave="browse(false)" @desk="toDesk" />
       <div ref="overlay" class="ir-overlay" @click="interact" />
-      <RoomNotes v-if="ready && overlay && edition" :key="path" :path="path" :private-note="privateNote"
+      <RoomNotes v-if="ready && overlay && edition" ref="notebook" :key="path" :path="path" :private-note="privateNote"
         :open="writing" :overlay="overlay" :edition="edition" :first="first" :last="last"
         @close="writing=false" @turn="turn" @jump="jump($event)" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
@@ -527,7 +529,7 @@ onBeforeUnmount(()=>{
         <p>{{ failed ? '书房未能打开，原文仍在。' : '漫游纸上，终有所栖。' }}</p>
       </div>
       <div v-if="captureError" class="ir-glass ir-capture-error" role="status">截图失败，请稍后重试</div>
-      <div v-if="!browsing && !writing" class="ir-toolbar ir-top">
+      <div v-if="!browsing" class="ir-toolbar ir-top" :inert="writing">
         <button type="button" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-leave" @click="close()"><span aria-hidden="true">←</span> 返回原文</button>
         <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-tools">
           <button class="ir-time" :aria-expanded="panel==='clock'" @click="openPanel('clock')">
@@ -680,7 +682,7 @@ onBeforeUnmount(()=>{
         <i />
         <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
       </div>
-      <div v-else-if="ready && !browsing && !writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
+      <div v-else-if="ready && !browsing" :inert="writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
         <template v-if="view!=='harbour'">
           <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
           <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
@@ -690,7 +692,9 @@ onBeforeUnmount(()=>{
         </template>
         <button v-for="entry in views" :key="entry.id" :disabled="busy" :aria-pressed="view===entry.id" @click="changeView(entry.id)">{{ entry.text }}</button>
         <button v-if="setting==='bay'" class="ir-browse" :disabled="busy || !!requested" @click="browse(true)">书架</button>
-        <button v-if="view==='read'" class="ir-write" :disabled="busy" @click="openPanel(null);writing=true">随记</button>
+        <Transition name="ir-write">
+          <button v-if="view==='read'" class="ir-write" :disabled="busy" :aria-expanded="writing" @click="openPanel(null);writing=true">随记</button>
+        </Transition>
       </div>
     </div>
   </dialog>

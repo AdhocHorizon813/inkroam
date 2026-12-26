@@ -153,7 +153,7 @@ export function bookcase(parent:T.Group){
   root.position.copy(shelfOrigin)
   root.rotation.y=Math.PI/2
   parent.add(root)
-  const books:{body:T.Group;home:number;entry:ShelfEntry;lift:number}[]=[]
+  const books:{body:T.Group;home:number;entry:ShelfEntry;lift:number;spine:T.MeshStandardMaterial}[]=[]
   const cube=new T.BoxGeometry()
   const plane=new T.PlaneGeometry()
   const pages=new T.MeshStandardMaterial({color:0xe4cd9c})
@@ -179,6 +179,7 @@ export function bookcase(parent:T.Group){
     materials.length=books.length=0
     root.clear()
     hover=selected=-1
+    spin=0;flipped=false
   }
   function populate(entries:ShelfEntry[],pitch:number){
     reset()
@@ -212,7 +213,7 @@ export function bookcase(parent:T.Group){
         body.add(tab)
       }
       root.add(body)
-      books.push({body,home,entry,lift:0})
+      books.push({body,home,entry,lift:0,spine})
     })
   }
   function select(index:number){
@@ -234,8 +235,10 @@ export function bookcase(parent:T.Group){
     const previous=spin
     spin=T.MathUtils.clamp(flipped?1:0,spin-2*dt,spin+2*dt)
     let changed=spin!==previous
-    books.forEach(({body,home,lift},i)=>{
-      const goal=i===selected?1:hover===i && selected<0?.08:0
+    books.forEach(({body,home,lift,spine},i)=>{
+      // Returning keyboard focus must never pull a shelved book forward.
+      spine.emissiveIntensity=hover===i && selected<0?1.16:.76
+      const goal=i===selected?1:0
       if(lift===goal && !(selected===i && changed))return
       changed=true
       const t=T.MathUtils.clamp(goal,lift-dt*2.35,lift+dt*2.35)

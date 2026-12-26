@@ -5,6 +5,8 @@ import type { Edition } from './pages'
 const props=defineProps<{path:string;privateNote:boolean;overlay:HTMLElement;edition:Edition;open:boolean;first:number;last:number}>()
 defineEmits<{close:[];jump:[index:number];turn:[dir:number]}>()
 const key='inkroom-marks:'+props.path
+const drawer=ref<HTMLElement>()
+defineExpose({drawer})
 const notes=shallowRef<Annotation[]>([])
 const selection=shallowRef<Excerpt[]>([])
 const mode=ref<'paper'|'marks'>('paper')
@@ -59,7 +61,7 @@ function add(){
 }
 </script>
 <template>
-  <aside v-show="open" class="ir-notes" aria-label="阅读随记">
+  <aside ref="drawer" :inert="!open" class="ir-notes" aria-label="阅读随记">
     <header>
       <button :aria-pressed="mode==='paper'" @click="mode='paper'">草稿纸</button>
       <button :aria-pressed="mode==='marks'" @click="mode='marks'">批注 {{ notes.length||'' }}</button>
@@ -90,8 +92,9 @@ function add(){
 </template>
 <style>
 .ir-overlay ::highlight(inkroom-mark){background:#f4c44685}
-.ir-shell.is-writing{--pad:min(42vw,550px)}
-.ir-shell.is-writing > :is(canvas,.ir-overlay){width:calc(100% - var(--pad))}
+.ir-shell{--pad:min(42vw,550px);--slide:cubic-bezier(.32,0,.16,1)}
+.ir-notes{transition:transform .36s var(--slide),opacity .24s ease,visibility .36s}
+.ir-notes[inert]{transform:translateX(100%);opacity:0;visibility:hidden;pointer-events:none}
 .ir-notes{position:absolute;z-index:4;inset:0 0 0 auto;width:var(--pad);box-sizing:border-box;padding:12px;display:flex;flex-direction:column;background:#e8dfcf;color:#43352d;font:14px/1.55 system-ui,sans-serif;box-shadow:0 0 32px #170f0d42}
 .ir-notes :is(header,footer){display:flex;align-items:center;gap:4px}
 .ir-notes header button:last-child,.ir-notes small{margin-left:auto}
@@ -105,7 +108,7 @@ function add(){
 .ir-notes .locate{text-align:left;flex:1;min-width:0;white-space:pre-wrap}
 .ir-notes button.save{background:#614936;color:#fff8eb;margin:8px 0}
 @media(max-aspect-ratio:1/1){
- .ir-shell.is-writing > :is(canvas,.ir-overlay){height:50%;width:100%}
+ .ir-notes[inert]{transform:translateY(100%)}
  .ir-notes{inset:50% 0 0;width:100%}
 }
 @media(max-height:550px),(max-width:700px){

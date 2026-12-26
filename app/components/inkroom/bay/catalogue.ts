@@ -24,5 +24,5 @@ export function shelfLayout(width:number,height:number) {
 
 // Camera and shelf share a datum at the front edge of the third bay.
 export const shelfBay=2, shelfRow=3
-export const shelfOrigin={x:-19.93,y:-.15+shelfRow*1.07+.041+.46,z:-4.2+shelfBay*3.5}
+export const shelfOrigin={x:-19.99,y:-.15+shelfRow*1.07+.041+.46,z:-4.2+shelfBay*3.5}
 export const shelfDistance=2.8
