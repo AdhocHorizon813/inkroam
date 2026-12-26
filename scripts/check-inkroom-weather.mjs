@@ -37,6 +37,22 @@ for (const cloudPrecision of precisions) {
 const data = inflateSync(readFileSync(new URL('../app/components/inkroom/bay/district.bin', import.meta.url)))
 assert.equal(data.length % 16, 0)
 const materials = new Set()
-for (let i = 0; i < data.length; i += 16) materials.add(data[i + 1])
+let buildings = 0, openFace = false, faces = 0
+for (let i = 0; i < data.length; i += 16) {
+  materials.add(data[i + 1])
+  const kind = data[i]
+  if (kind === 5) {
+    assert.ok(!openFace && (!buildings || faces > 0), 'Incomplete Blender model')
+    buildings++
+    faces = 0
+  } else if (kind === 6) {
+    const flag = data.readInt16LE(i + 14)
+    assert.ok(buildings && (openFace ? flag === 0 || flag === -1 : flag === 1), 'Invalid local face pair')
+    openFace = !openFace
+    if (!openFace) faces++
+  }
+}
+assert.ok(!openFace && faces > 0)
+assert.equal(buildings, 7, 'Missing Skydive buildings')
 for (const id of [40, 41, 42]) assert.ok(materials.has(id), 'Missing glass material ' + id)
 console.log('PASS: InkRoom cloud precision, weather combinations, restored preferences and bay glass assets.')

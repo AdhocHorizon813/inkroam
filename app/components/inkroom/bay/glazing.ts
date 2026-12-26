@@ -48,7 +48,8 @@ export function roofMap(records:Int16Array,palette:number[]){
   const pixels=new Uint8Array(width*height*4)
   for(let i=0;i<records.length;i+=8){
     const kind=records[i]!&255,id=records[i]!>>8
-    if(kind>1 || records[i+4]!<760 || records[i+5]!<760 || records[i+6]!<260)continue
+    // Kind 5 describes the core of a model whose actual walls are local faces.
+    if((kind>1 && kind!==5) || records[i+4]!<760 || records[i+5]!<760 || records[i+6]!<260)continue
     const cx=width/2+records[i+1]!/32,cy=records[i+2]!/32
     const rx=records[i+4]!/512,ry=records[i+5]!/512
     const top=Math.round((records[i+3]!/256+records[i+6]!/4096)*2.65*6)

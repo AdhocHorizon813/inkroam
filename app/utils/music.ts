@@ -6,6 +6,7 @@ export const musicTracks = [
   { id: '02_along_the_river', title: '沿河慢行', english: 'Along the River', mood: '温暖电钢琴 · 稳定律动', duration: 150, volume: 2, file: 'lofi-vol02/02_along_the_river.r2.mp3' },
   { id: '03_a_light_left_on', title: '灯还留着', english: 'A Light Left On', mood: '三拍钢琴 · 安静的短句', duration: 145.355, volume: 2, file: 'lofi-vol02/03_a_light_left_on.r2.mp3' },
   { id: 'letters-under-the-eaves', title: '檐下慢信', english: 'Letters Under the Eaves', mood: '柔音钢琴 · 六八拍', duration: 136.229, file: 'inkroom/letters-under-the-eaves.mp3' },
+  { id: 'last-ferry', title: '末班渡轮', english: 'Last Ferry', mood: '钢琴 · 木吉他与弦乐', duration: 152, file: 'inkroom/last-ferry.v2.mp3' },
 ] as const
 
 export const MUSIC_STORAGE_KEY = 'inkroam-music-v1'

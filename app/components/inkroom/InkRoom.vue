@@ -55,7 +55,8 @@ const start = originOf(props.body)
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
-const sounds=shallowReactive<Partial<Record<Ambience,()=>void>>>({})
+const baseURL=useRuntimeConfig().app.baseURL
+const sounds=shallowReactive<Partial<Record<Ambience,AbortController>>>({})
 const soundError=ref(false)
 const session = new AbortController()
 const clock = useRoomClock(n=>scene?.time(n))
@@ -99,25 +100,25 @@ function applyWeather(){
   scene?.conditions(weather)
   store()
 }
-function toggleAmbience(key:Ambience){
+async function toggleAmbience(key:Ambience){
   soundError.value=false
-  const stop=sounds[key]
-  if(stop){
-    stop()
+  const current=sounds[key]
+  if(current){
+    current.abort()
     delete sounds[key]
     return
   }
+  const active=new AbortController()
+  sounds[key]=active
   try {
     audio??=new AudioContext()
-    sounds[key]=startAmbience(audio,key)
-    const active=sounds[key]
-    void audio.resume().catch(()=>{
-      if(sounds[key]!==active)return
-      active()
-      delete sounds[key]
-      soundError.value=true
-    })
-  } catch { soundError.value=true }
+    await startAmbience(audio,key,baseURL,active.signal)
+  } catch {
+    if(active.signal.aborted)return
+    active.abort()
+    delete sounds[key]
+    soundError.value=true
+  }
 }
 function rustle() {
   if(!sound.value || typeof AudioContext==='undefined') return
@@ -434,6 +435,7 @@ onBeforeUnmount(()=>{
   dialog.value?.close()
   scene?.destroy()
   stage.value?.replaceChildren()
+  for(const layer of Object.values(sounds))layer?.abort()
   void audio?.close()
 })
 </script>
@@ -537,7 +539,7 @@ onBeforeUnmount(()=>{
               <button role="switch" :aria-label="label" :aria-checked="!!sounds[key]" @click="toggleAmbience(key)"><span /></button>
             </div>
           </div>
-          <small role="status">{{ soundError?'无法播放环境音，请检查浏览器的音频权限。':'环境音可以混合播放，退出书房后停止。' }}</small>
+          <small role="status">{{ soundError?'无法播放环境音，请检查网络或浏览器音频权限。':'环境音可以混合播放，退出书房后停止。' }}</small>
         </section>
         <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
           <div class="ir-options ir-settings" role="group" aria-label="场景">

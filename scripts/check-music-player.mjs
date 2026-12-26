@@ -317,9 +317,9 @@ async function checkReload() {
 async function checkRoomMusic() {
   const key = 'inkroam-music-order-v1'
   const old = musicTracks[1].id
-  const single = musicTracks.find(track => track.id === 'letters-under-the-eaves')
+  const single = musicTracks.find(track => track.id === 'last-ferry')
   localStorage.setItem(key, JSON.stringify([old]))
-  localStorage.removeItem('inkroam-music-eaves-added')
+  localStorage.removeItem('inkroam-music-ferry-added')
   const owner = vue.createApp(Player)
   owner.component('GlassRange', passThrough)
   const player = owner.mount(host)

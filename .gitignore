@@ -12,3 +12,6 @@ tmp
 /.private/
 # Blender Cache
 optix7cache.db
+# Keep the bay's Blender originals and numbered backups local.
+/app/components/inkroom/bay/*.blend
+/app/components/inkroom/bay/*.blend[0-9]*

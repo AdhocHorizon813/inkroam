@@ -66,7 +66,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
   const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
   hinterland(group,state)
   const records=new Int16Array(model)
-  const counts=[0,0,0,0,0]
+  const counts=[0,0,0,0,0,0,0]
   for(let i=0;i<records.length;i+=8){
     const k=records[i]!&255
     counts[k]=counts[k]!+1
@@ -152,7 +152,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
             +night*vec3(.009,.009,.022)*(.33+.67*rise)*(.40+.60*facing)
             +sunLight*reflection*.61;
         }
-        if(id>=40 && abs(normalDir.y)<.1){
+        if(id>=40 && abs(normalDir.y)<.6){
           diffuse=curtainWall(id,world,normalDir,v,sun,reflection);
         }
         vec3 color=diffuse;
@@ -222,34 +222,51 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
   })
   // Paired cross sections share vertices along each sweep. No overlapping
   // boxes, cracks on the outside of bends, or normals broken at each joint.
-  const points=new Float32Array(counts[3]!*6)
+  // Blender facade faces join the ribbon mesh, with no per-building draw calls.
+  const pairs=counts[3]!+counts[6]!
+  const points=new Float32Array(pairs*6)
   const pigment=new Float32Array(points.length)
-  const ids=new Float32Array(counts[3]!*2)
+  const ids=new Float32Array(pairs*2)
   const seeds=new Float32Array(ids.length)
   let stripSeed=0
   const faces:number[]=[]
   const paint=palette.map(value=>new T.Color(value))
   const m=new T.Matrix4(),q=new T.Quaternion(),origin=new T.Vector3(),end=new T.Vector3()
   const up=new T.Vector3(0,1,0),scale=new T.Vector3()
+  const anchor=new T.Vector3(),localScale=new T.Vector3(1/20,1/20,1/26.5).multiplyScalar(1/128)
   const index=counts.map(()=>0)
+  let pair=0
   for(let i=0;i<records.length;i+=8){
     const kind=records[i]!&255
     let id=records[i]!>>8
     const j=index[kind]!
     index[kind]=j+1
-    origin.fromArray(records,i+1).multiplyScalar(1/256)
+    if(kind===5){
+      anchor.fromArray(records,i+1).multiplyScalar(1/256)
+      continue
+    }
+    if(kind===6){
+      origin.fromArray(records,i+1).multiply(localScale).add(anchor)
+      end.fromArray(records,i+4).multiply(localScale).add(anchor)
+    }else origin.fromArray(records,i+1).multiplyScalar(1/256)
     if(kind===2 || kind===3)end.fromArray(records,i+4).multiplyScalar(1/256)
-    if(kind===3){
-      const v=j*2
+    if(kind===3 || kind===6){
+      const v=pair++*2
       origin.toArray(points,v*3)
       end.toArray(points,v*3+3)
       paint[id]!.toArray(pigment,v*3)
       paint[id]!.toArray(pigment,v*3+3)
       ids[v]=ids[v+1]=id
       // Both triangles of each window share a single occupancy state.
-      if(records[i+7])stripSeed=(j*.61803398875)%1
+      const flag=records[i+7]!
+      if(flag>0){
+        // One seed across a twisted glass wall, independent seeds for punched windows.
+        const seed=kind===6 && id>=40 ? index[5]! : j
+        stripSeed=(seed*.61803398875)%1
+      }
       seeds[v]=seeds[v+1]=stripSeed
-      if(!records[i+7])faces.push(v-2,v-1,v+1,v-2,v+1,v)
+      if(flag===0)faces.push(v-2,v-1,v+1,v-2,v+1,v)
+      if(flag<0)faces.push(v-2,v-1,v)
       continue
     }
     const mesh=meshes[kind]!

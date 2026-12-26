@@ -34,6 +34,18 @@ defineProps<{ trackId: string; src?: string }>()
             <path d="m137 182 40 28 40-28m-80 46 29-25m51 25-29-25" />
           </g>
         </template>
+        <template v-else-if="trackId === 'last-ferry'">
+          <rect x="20" y="20" width="280" height="280" fill="#182741" stroke="none" />
+          <circle cx="219" cy="94" r="31" fill="#ffdda0" stroke="none" />
+          <path d="M20 157q53-50 105-15t91 0q43-29 84-18v77H20Z" fill="#344860" stroke="none" />
+          <path d="M20 183h35v-33h15v-29h7v-16h4v16h8v36h17v-19h16v42h44v-29h19v13h21v-22h11v35h18v-25h18v-20h13v34h34v36H20Z" fill="#0c1931" stroke="none" />
+          <g stroke="#ffcf90" stroke-width="3">
+            <path d="M42 194h28m11 0h14m121 0h18m12 0h33M184 223h64m-42 12h27m-44 11h35m-12 14h18" opacity=".6" />
+            <path d="M70 211h123l-19 14H89ZM91 211v-24h73l12 24m-48-24v-19" fill="#192940" />
+            <path d="M100 199h60" stroke-width="10" stroke-dasharray="8 5" />
+          </g>
+          <path d="M46 228h58m-27 8h81m-46 11h17m114-18h32" stroke="#bcd9ed" stroke-width="2" opacity=".7" />
+        </template>
         <template v-else>
           <circle cx="160" cy="160" r="83" opacity=".2" />
           <circle cx="160" cy="160" r="61" opacity=".3" />

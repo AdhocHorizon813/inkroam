@@ -1,4 +1,4 @@
-"""Blender 4.3, run from project root with -b --factory-startup -P scripts/art/bay.py.
+"""Blender 4.3, run from project root with -b --factory-startup -Y -P scripts/art/bay.py.
 Renders the far buildings and nearer viaduct separately, in exact registration.
 Use -- draft to write smaller previews under tmp/ instead of the app assets.
 """
@@ -650,6 +650,10 @@ def roads():
 
 roads()
 
+# Skydive's metre-scale buildings replace lots, including the adjoining lot
+# where the podium spans two parcels. Reserve them before generating facades.
+sites = {}
+
 # Staggered lots follow the bends without intruding into the lanes.
 for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
     y+=4.5
@@ -666,10 +670,13 @@ for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
         block+=width
         first=block-width
         if first in [-1,0] and row==0:
-            # A low pair of waterfront arcades flank the ramp.
+            # The ring overlooks the promenade, clear of the wheel and ramp.
             cx=(left+right)/2
             slab(cx,y,grade,right-left,pitch_y,.055,quay)
-            tower(cx,y,4.6,2.5,1.12,False)
+            if first==0:
+                sites['bay-beacon-01']=(3.55,y)
+            else:
+                sites['bay_Classic_01']=(cx,y)
             for j in range(6):
                 tree(left+.6+(right-left-1.2)*j/5,y-1.59,grade+.055)
             continue
@@ -699,6 +706,17 @@ for row,y in enumerate([5.65,11,17,24,32,41,51,62,74,87]):
             # A second pair of business centres wraps the ends of the bay.
             outer=math.exp(-((abs(x)-62)/17)**2)
             h+=outer*(2.8+2.6*rand())*min(1,.16+.28*row)
+            if row==0 and j==2 and first in (-2,1,2):
+                name={-2:'bay_glass_01',1:'nyc_Stepcrown_01',2:'nyc_modern_01'}[first]
+                sites[name]=(x,y)
+                continue
+            if (row,first) in ((1,-2),(2,1)) and j<2:
+                if not j:
+                    if row==1:
+                        sites['bay-cyber-330']=(x+lot/2-.75,y+.13)
+                    else:
+                        sites['bay_landmark_360']=(x+lot/2,y+.13)
+                continue
             if row==3 and left<0<right and abs(x)<lot*.56:
                 # Narrow bronze office block just west of the wheel.
                 curtain(x,y,w,d,8.75,random.Random(37))
@@ -797,6 +815,78 @@ for y in [-62,-56,-49,a,b,-6,0]:
     if y in (a,b):
         sweep([y-.18,y+.18],span,rectangle(-reach,reach,-.22,-.105),ash)
 bridge = finish('Estuary')
+
+# Each model has a non-rendering roof-map proxy (kind 5) and local
+# face pairs (kind 6). Local 1/128 m coordinates keep the window frames
+# and the small lettering on the beacon intact even far from the origin.
+def import_building(name, footprint, skin, finishes):
+    path=Path('app/components/inkroom/bay')/(name+'.blend')
+    with bpy.data.libraries.load(str(path.resolve()),link=False) as (src,dst):
+        names=list(src.objects)
+        dst.objects=names.copy()
+    parts=[]
+    for obj in dst.objects:
+        scene.collection.objects.link(obj)
+    graph=bpy.context.evaluated_depsgraph_get()
+    for key,source in zip(names,dst.objects):
+        if source.hide_render or source.type not in ('MESH','FONT','CURVE'):
+            continue
+        obj=source.evaluated_get(graph)
+        mesh=obj.to_mesh()
+        mesh.transform(obj.matrix_world)
+        mesh.calc_loop_triangles()
+        # Keep quads paired. Use Blender's tessellation for text and caps.
+        polygons=[tuple(f.vertices) for f in mesh.polygons if len(f.vertices)==4]
+        polygons.extend(tuple(t.vertices) for t in mesh.loop_triangles
+                        if len(mesh.polygons[t.polygon_index].vertices)!=4)
+        parts.append((key,[v.co.copy() for v in mesh.vertices],polygons))
+        obj.to_mesh_clear()
+    for obj in dst.objects:
+        scene.collection.objects.unlink(obj)
+    bounds=[(min(axis),max(axis)) for axis in zip(*(p for _,points,_ in parts for p in points))]
+    center=Vector([(a+b)/2 for a,b in bounds])
+    height=bounds[2][1]-bounds[2][0]
+    x,y=sites[name]
+    scale=(20,20,26.5)
+    origin=(x,y,grade+.055+height/(2*scale[2]))
+    instance(5,skin,*origin,footprint[0]/20,footprint[1]/20,height/26.5,0)
+    for key,points,polygons in parts:
+        material=finishes[key] if key in finishes else finishes[key.split('.')[0]]
+        start=len(verts)
+        local=[tuple(round(t*128) for t in p-center) for p in points]
+        verts.extend(tuple(o+t/(128*s) for o,t,s in zip(origin,p,scale)) for p in local)
+        for poly in polygons:
+            a,b,c=poly[:3]
+            d=poly[-1]
+            m=material
+            if key=='bay_glazing':
+                # All six faces of a punched window share one office.
+                m=(officeSoft,officeDim,officeCool,smoke,smoke)[(a//8)%5]
+            elif key=='nyc_details' and points[a].z>115:
+                m=champagne
+            instances.extend(struct.pack('<BB7h',6,m,*local[a],*local[b],1))
+            instances.extend(struct.pack('<BB7h',6,m,*local[d],*local[c],0 if len(poly)==4 else -1))
+            faces.append(tuple(start+i for i in poly))
+            slots.append(m)
+    finish(name)
+
+import_building('bay-beacon-01',(26,12),ivory,{
+    'BAy_BEacon_structure':ivory,'环体':champagne,'立方体':opal,
+    '立方体.001':lagoon,'文本':lobby})
+import_building('bay-cyber-330',(36,26),cobalt,{
+    'cyber-Base':carbon,'立方体':cobalt,'立方体.001':azure,'立方体.002':steel,
+    '立方体.003':smoke,'锥体':ice,'立方体.004':azure,'立方体.005':bronze,
+    '立方体.006':steel,'立方体.007':ice,'立方体.008':lagoon,'entry-lights':opal})
+import_building('bay_landmark_360',(36,36),lagoon,{
+    'bay_glass':lagoon,'mullions':ivory,'podium':steel,'skybelts':opal,'entrance':lobby})
+import_building('bay_Classic_01',(31,26),limestone,{
+    'bay_stone':limestone,'bay_glazing':smoke})
+import_building('nyc_Stepcrown_01',(28,22),ivory,{
+    'nyc_stone':ivory,'nyc_glazing':honey,'nyc_details':bronze})
+for name,skin in [('nyc_modern_01',cobalt),('bay_glass_01',honey)]:
+    import_building(name,(30,24),skin,{
+        'bay_glass':skin,'bay_mullions':steel,'bay_spandrels':ash,'bay_Podium':bronze})
+
 for obj in scene.objects:
     if obj.type=='MESH':
         obj.scale=(2,2,2.65)

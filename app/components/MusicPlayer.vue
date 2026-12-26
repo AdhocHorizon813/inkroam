@@ -14,6 +14,7 @@ const orderKey = 'inkroam-music-order-v1'
 const releases = [
   { key: 'inkroam-music-vol2-added', tracks: musicTracks.filter(t => 'volume' in t && t.volume === 2) },
   { key: 'inkroam-music-eaves-added', tracks: musicTracks.filter(t => t.id === 'letters-under-the-eaves') },
+  { key: 'inkroam-music-ferry-added', tracks: musicTracks.filter(t => t.id === 'last-ferry') },
 ]
 let objectUrl: string | null = null
 const config = useRuntimeConfig()

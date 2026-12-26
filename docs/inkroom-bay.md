@@ -20,7 +20,11 @@
 
 ### 资产再生成
 
-在仓库根目录执行 `D:\Blender\blender.exe -b --factory-startup --python-exit-code 1 -P scripts/art/bay.py`。Blender 4.3 使用 Cycles，支持时选择 OptiX。命令覆盖 `app/components/inkroom/bay/` 中的 `district.bin` 和四张昼夜 WebP。追加 `-- draft` 可在 `tmp/` 生成小样。网页运行无需 Blender。实例按小端序打包，每条 16 字节，含图元类型、材质序号、七个量化参数，整个文件经 zlib 压缩。类型 3 的记录保存一对截面端点，最后一个参数标识曲面起点。改动材质时同步更新 `bay.py`、`district.ts` 的调色板、发光强度及着色器材质分组。
+在仓库根目录执行 `D:\Blender\blender.exe -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/art/bay.py`。Blender 4.3 使用 Cycles，支持时选择 OptiX。命令覆盖 `app/components/inkroom/bay/` 中的 `district.bin` 和四张昼夜 WebP。追加 `-- draft` 可在 `tmp/` 生成小样。网页运行无需 Blender。
+
+重建时需要保留 Skydive 的七份源模型。桥头的 `bay-beacon-01` 和 `bay_Classic_01` 分列引桥两侧，`bay_glass_01`、`nyc_Stepcrown_01`、`nyc_modern_01` 位于前排，`bay-cyber-330` 和 `bay_landmark_360` 各占后方两个地块。文件均为同目录的 `.blend`，按米导入。当前 `bay_spiral_#60` 与 `bay_glass_01` 的几何相同，只使用后者。
+
+实例按小端序打包，每条 16 字节，含图元类型、材质序号、七个量化参数，整个文件经 zlib 压缩。类型 3 保存一对截面端点，最后一个参数标识曲面起点。类型 5 保存模型中心和用于玻璃反射的楼体尺寸，类型 6 按相对中心的 1/128 米单位保存两个顶点。每个面先写 A、B，再写 D、C，最后一个参数分别用 1、0、−1 标识起点、四边形结束和三角形结束。改动材质时同步更新 `bay.py`、`district.ts` 的调色板、发光强度及着色器材质分组。
 
 ### 渲染参考与边界
 
