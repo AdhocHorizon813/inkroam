@@ -12,6 +12,14 @@ const deskButton=ref<HTMLButtonElement>()
 const results=shallowRef<ShelfEntry[]>([])
 const category=ref<'文章'|'笔记'>(route.path.startsWith('/notes/')?'笔记':'文章')
 const term=ref('')
+const searching=ref(false)
+const searchField=ref<HTMLInputElement>()
+const searchButton=ref<HTMLButtonElement>()
+function toggleSearch(){
+  searching.value=!searching.value
+  if(!searching.value)term.value=''
+  nextTick(()=>(searching.value?searchField:searchButton).value?.focus({preventScroll:true}))
+}
 const loading=ref(true), failed=ref(false), opening=ref(false), navError=ref(false)
 const index=ref(0), focus=ref(-1), chosen=ref(-1)
 const reversed=ref(false)
@@ -84,6 +92,7 @@ function cancel(){
   if(opening.value)return
   if(selected.value)pick(-1)
   else if(term.value)term.value=''
+  else if(searching.value)toggleSearch()
   else emit('leave')
 }
 defineExpose({cancel})
@@ -123,9 +132,19 @@ function key(e:KeyboardEvent){
   <section ref="container" class="ir-shelf" aria-label="江湾藏书" tabindex="-1" @keydown="key">
     <div class="ir-toolbar ir-top">
       <button class="ir-glass ir-leave" :disabled="opening" @click="emit('leave')">← 返回</button>
-      <div v-if="!selected" class="ir-glass ir-tools" aria-label="书架分类">
+      <div v-if="!selected" class="ir-glass ir-tools" :class="{'is-searching':searching}" aria-label="书架分类">
         <button v-for="name in (['文章','笔记'] as const)" :key="name" :aria-pressed="category===name" @click="category=name">{{ name }}</button>
-        <input v-model="term" type="search" placeholder="查找书名" :aria-label="'查找'+category" maxlength="100">
+        <Transition name="shelf-search">
+          <input v-if="searching" ref="searchField" v-model="term" type="text" inputmode="search" placeholder="查找书名"
+            :aria-label="'查找'+category" maxlength="100">
+        </Transition>
+        <button ref="searchButton" class="search-toggle" :aria-expanded="searching"
+          :aria-label="searching?'收起搜索':'查找书名'" @click="toggleSearch">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path v-if="searching" d="M6 6l12 12M18 6 6 18"/>
+            <g v-else><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></g>
+          </svg>
+        </button>
       </div>
     </div>
     <div v-if="!selected && row.length" class="ir-spines" :style="bounds" @pointerleave="highlight(-1)">
@@ -161,7 +180,14 @@ function key(e:KeyboardEvent){
 <style scoped>
 .ir-shelf { position:absolute;inset:0;z-index:3;outline:none;background:linear-gradient(#0c08063b,transparent 20% 72%,#0e0907bb); }
 .ir-shelf .ir-top {gap:6px}
-.ir-shelf input { width:clamp(88px,18vw,188px);background:#0002;color:inherit;font:inherit;border:0;border-radius:20px;padding:9px 12px;margin:0 3px; }
+.ir-shelf .search-toggle {display:grid;place-items:center;padding:0}
+.ir-shelf input { box-sizing:border-box;min-width:0;width:clamp(120px,18vw,188px);background:#0002;color:inherit;font:inherit;border:0;border-radius:20px;padding:9px 12px;margin:0 3px; }
+.ir-shelf .shelf-search-enter-active,.ir-shelf .shelf-search-leave-active {transition:width .24s ease,opacity .18s,padding .24s,margin .24s}
+.ir-shelf .shelf-search-enter-from,.ir-shelf .shelf-search-leave-to {width:0;opacity:0;padding-inline:0;margin:0}
+@media(max-width:470px){
+  .ir-shelf .is-searching button[aria-pressed]{display:none}
+  .ir-shelf input{width:min(45vw,188px);font-size:16px}
+}
 .ir-shelf input::placeholder { color:#efe2c8c4; }
 .ir-spines,.ir-empty { position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex; }
 .ir-spines button { padding:0;flex:1;background:transparent; }

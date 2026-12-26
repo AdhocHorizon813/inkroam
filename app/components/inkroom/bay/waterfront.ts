@@ -5,7 +5,7 @@ import { weatherCycle } from './weather'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
-import { valleyClouds } from './valley-clouds'
+import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
 import { traffic } from './traffic'
@@ -19,16 +19,7 @@ const fragmentShader=`
   uniform vec3 topSky;
   uniform float blueHour;
   varying vec3 world;
-  float hash(vec2 p){
-    vec3 p3=fract(p.xyx*.1031);
-    p3+=dot(p3,p3.yzx+33.33);
-    return fract((p3.x+p3.y)*p3.z);
-  }
-  float noise(vec2 p){
-    vec2 f=fract(p),i=floor(p);
-    f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
-  }
+  ${cloudDeck}
   ${atmosphere}
   void main(){
     #ifdef SKY_PROBE
@@ -39,11 +30,8 @@ const fragmentShader=`
     #endif
     vec3 col=sky(ray);
     col=mix(col,col*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
-    vec2 sheet=ray.xz/(max(ray.y,0.)+.24)+vec2(seconds*.012,0.);
-    float cover=noise(sheet*1.8)*.25+noise(sheet*3.7)*.12;
-    vec3 grey=mix(vec3(.48,.55,.63),vec3(.027,.036,.070),night);
-    col=mix(col,grey*(.69+cover-.26*ray.y),climate.x);
-    col=mix(col,grey*1.17,climate.y*(1.-smoothstep(0.,.48,ray.y)));
+    col=mix(col,overcast(ray),climate.x);
+    col=mix(col,deckLight()*1.17,climate.y*(1.-smoothstep(0.,.48,ray.y)));
     gl_FragColor=vec4(max(vec3(0.),col),1.);
     #include <colorspace_fragment>
   }`

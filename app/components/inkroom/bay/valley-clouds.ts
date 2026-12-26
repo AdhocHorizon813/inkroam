@@ -13,6 +13,29 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   detail:T.IUniform<number>
 }
 
+// The same cloud can straddle the skyline. Both passes must use the
+// same overcast colour at a given ray, even with different march budgets.
+export const cloudDeck=`
+  float hash(vec2 p){
+    vec3 p3=fract(p.xyx*.1031);
+    p3+=dot(p3,p3.yzx+33.33);
+    return fract((p3.x+p3.y)*p3.z);
+  }
+  float noise(vec2 p){
+    vec2 f=fract(p),i=floor(p);
+    f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+  }
+  vec3 deckLight(){
+    return mix(vec3(.48,.55,.63),vec3(.027,.036,.070),night);
+  }
+  vec3 overcast(vec3 ray){
+    vec2 sheet=ray.xz/(max(ray.y,0.)+.24)+vec2(seconds*.012,0.);
+    float cover=noise(sheet*1.8)*.25+noise(sheet*3.7)*.12;
+    return deckLight()*(.69+cover-.26*ray.y);
+  }
+`
+
 // RGB holds in-scattered light and alpha holds transmittance.
 export const valleyClouds=`
   ${surveyGLSL}

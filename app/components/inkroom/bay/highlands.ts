@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { hillside } from './hillside'
-import { valleyClouds, type BayWeather } from './valley-clouds'
+import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
 import { bankZ, nearZ, shoreline, waterLevel } from './survey'
 
 const { smoothstep, lerp }=T.MathUtils
@@ -61,15 +61,16 @@ const fragmentShader=`
   #elif defined(SOUTH_BANK)
     varying vec3 verge;
   #endif
-  float hash(vec2 p){
+  ${cloudDeck}
+  float terrainHash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
     q+=dot(q,q.yxz+33.33);
     return fract((q.x+q.y)*q.z);
   }
   float grove(vec2 p){
     vec2 a=floor(p),u=smoothstep(0.,1.,fract(p));
-    return mix(mix(hash(a),hash(a+vec2(1,0)),u.x),
-               mix(hash(a+vec2(0,1)),hash(a+1.),u.x),u.y);
+    return mix(mix(terrainHash(a),terrainHash(a+vec2(1,0)),u.x),
+               mix(terrainHash(a+vec2(0,1)),terrainHash(a+1.),u.x),u.y);
   }
   float visibility(float height){
     // March toward the current sun over the same relief as the mesh.
@@ -128,7 +129,12 @@ const fragmentShader=`
     foliage=mix(foliage,skyLight*vec3(.73,.83,.96)*(.82-.73*night),snow*.89);
     vec3 col=mix(foliage,air,airDepth*clamp(veil+mist,0.,.94));
     float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
-    vec4 cloud=mountainAir((world-surveyPoint(cameraPosition))/dist,dist,air,jitter,false);
+    vec3 ray=(world-surveyPoint(cameraPosition))/dist;
+    vec4 cloud=mountainAir(ray,dist,air,jitter,false);
+    // Alpha stores transmittance. Tint only the light scattered between
+    // the eye and the ridge, leaving unobscured terrain and snow intact.
+    if(climate.x>0. && cloud.a<1.)
+      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),climate.x);
     gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
     #include <colorspace_fragment>
   }`

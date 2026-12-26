@@ -126,6 +126,23 @@ export function train(scene:T.Group,wood:T.Material,brass:T.Material){
   const shade=new T.MeshBasicMaterial()
   const lit=new T.MeshBasicMaterial()
   const metal=new T.MeshBasicMaterial()
+  // A continuous bed underneath all parallax layers, from the window
+  // to behind the last ridge. Keep it fixed across the wrap seams.
+  const land=new T.PlaneGeometry(384,98,1,98).rotateX(-Math.PI/2)
+  const points=land.getAttribute('position')
+  const colors=new Float32Array(points.count*3)
+  const soil=new T.Color(0x39493d),field=new T.Color(0x69805a),far=new T.Color(0x829599)
+  for(let i=0;i<points.count;i++){
+    const depth=52-points.getZ(i)
+    const tint=soil.clone().lerp(field,T.MathUtils.smoothstep(depth,9,24))
+    tint.lerp(far,T.MathUtils.smoothstep(depth,28,66))
+    tint.multiplyScalar(1+.08*Math.sin(depth*1.45)+.06*Math.cos(depth*.62))
+    tint.toArray(colors,3*i)
+  }
+  land.setAttribute('color',new T.BufferAttribute(colors,3))
+  const ground=new T.Mesh(land,new T.MeshBasicMaterial({vertexColors:true}))
+  ground.position.set(0,-1.55,-52)
+  scene.add(ground)
   type Part=[number,number,number,number,number,number,number,number?]
   function batch(group:T.Group,parts:Part[],material:T.Material,geometry:T.BufferGeometry=new T.BoxGeometry()){
     const mesh=new T.InstancedMesh(geometry,material,parts.length)
@@ -156,8 +173,9 @@ export function train(scene:T.Group,wood:T.Material,brass:T.Material){
   }
   batch(city,walls,shade);batch(city,lights,lit)
   track(city,2.65,260)
-  function fir(parts:Part[],x:number,z:number,h:number){
+  function fir(parts:Part[],trunks:Part[],x:number,z:number,h:number){
     const width=.24+r()*.25
+    trunks.push([x,-1.55+h*.13,z,.05*h,h*.35,.05*h,0x574131])
     for(let j=0;j<5;j++){
       const w=width*h*(1-.13*j)
       parts.push([x,-1.75+h*(.31+j*.135),z,w,h*(.5-j*.034),w,j%2?0x43665b:0x395449])
@@ -179,10 +197,9 @@ export function train(scene:T.Group,wood:T.Material,brass:T.Material){
         }
       }
     }else{
-      for(let j=0;j<3;j++)fir(trees,x+r()*2-1,z+r(),1.7+r()*3.4)
+      for(let j=0;j<3;j++)fir(trees,houses,x+r()*2-1,z+r(),1.7+r()*3.4)
     }
   }
-  houses.push([0,-9,-27,140,15,2,0x536b59])
   batch(village,houses,shade);batch(village,windows,lit)
   batch(village,trees,shade,new T.ConeGeometry(.5,1,7))
   track(village,5.35,140)
@@ -194,12 +211,11 @@ export function train(scene:T.Group,wood:T.Material,brass:T.Material){
         [x-.27,4.48,-11,.055,.94,.09,0x686368,-.72])
       bulbs.push([x-.47,4.66,-10.9,.31,.095,.16,0xffd089])
     }
-    if(r()<.35)fir(pines,x,-18-r()*4,1.4+r()*3.3)
-    fir(pines,x+.25,-17,.45+r()*.82)
+    if(r()<.35)fir(pines,poles,x,-18-r()*4,1.4+r()*3.3)
+    fir(pines,poles,x+.25,-17,.45+r()*.82)
     poles.push([x,-1.75,-10,.08,1.87,.09,0xa9a69d])
   }
   for(const y of [-.91,-1.23,4.95])poles.push([0,y,y>0?-11:-10,64,y>0?.025:.065,.07,0x888580])
-  poles.push([0,-5.5,-12,64,8,5,0x506552])
   batch(verge,pines,shade,new T.ConeGeometry(.5,1,7))
   batch(verge,poles,metal);batch(verge,bulbs,lit)
   track(verge,7.6,64)
@@ -208,6 +224,7 @@ export function train(scene:T.Group,wood:T.Material,brass:T.Material){
       skyLight(light)
       ridges.forEach((mat,i)=>mat.color.copy(light.bottom).lerp(light.valley,.4).multiplyScalar(.57-i*.16))
       shade.color.copy(light.valley).multiplyScalar(.83-.52*light.lamp)
+      ground.material.color.copy(shade.color)
       metal.color.copy(shade.color).multiplyScalar(.6)
       lit.color.setScalar(.25+1.25*light.lamp)
     },

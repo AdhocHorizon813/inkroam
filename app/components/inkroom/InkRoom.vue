@@ -411,8 +411,15 @@ function interact(event:MouseEvent) {
   } else close({block:Number(el.dataset.original ?? el.closest<HTMLElement>('[data-source]')?.dataset.source ?? 0),offset:0})
 }
 function keyboard(e:KeyboardEvent) {
-  if(browsing.value)return
   if(detail.value?.open || closing.value || !dialog.value?.open) return
+  // Consume Escape in the open layer before the browser tries to dismiss
+  // the entire modal. Repeated native cancel events may not be cancelable.
+  if(e.key==='Escape' && !e.isComposing && (browsing.value || panel.value || writing.value)){
+    e.preventDefault()
+    if(!e.repeat)cancel()
+    return
+  }
+  if(browsing.value)return
   if(e.key==='Enter' && (e.target as Element)?.matches('[data-book-link],[data-detail]')) {
     e.preventDefault()
     const target=e.target as HTMLElement
@@ -684,7 +691,11 @@ onBeforeUnmount(()=>{
       </div>
       <div v-else-if="ready && !browsing" :inert="writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
         <template v-if="view!=='harbour'">
-          <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
+          <button v-if="back.length" class="ir-return" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 4 3 10l6 6M3 10h13a5 5 0 0 1 0 10h-3"/>
+            </svg>
+          </button>
           <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
           <button class="ir-count" aria-label="目录与跳页" aria-live="polite" :disabled="busy" @click="openPanel('index')">{{ first+1 }}{{ last>first+1?'–'+last:'' }} / {{ total }}</button>
           <button aria-label="下一页" :disabled="last>=total || busy" @click="turn(1)">›</button>
