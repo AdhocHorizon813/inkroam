@@ -159,8 +159,9 @@ dialog.inkroom[open] {
   .ir-bottom .ir-count {min-width:60px;font-size:12px;}
   .ir-toolbar button[aria-label="回到引用位置"] {position:absolute;bottom:55px;background:#352b27db;}
 }
-@media(max-width:350px) {
-  .ir-bottom:not(.ir-flight) button:not(.ir-count) {min-width:36px;padding-inline:4px;}
+@media(max-width:390px) {
+  .ir-bottom:not(.ir-flight) button:not(.ir-count) {min-width:clamp(34px,10.8vw,42px);padding-inline:4px;}
+  .ir-bottom .ir-count {min-width:56px;padding-inline:2px;}
 }
 @media(prefers-reduced-motion:reduce) {
   .ir-shell * {animation:none!important;transition:none!important;}
@@ -189,5 +190,8 @@ dialog.inkroom[open] {
 .ir-zoom .ir-block [data-ir-compare] :is(figure,p) { margin:0; }
 .ir-settings { margin-bottom:8px; padding-bottom:9px; border-bottom:1px solid #fff2; }
 .ir-settings span { margin-right:auto; }
-.ir-settings button { min-width:min(64px,18vw); }
+.ir-settings button { min-width:min(56px,15vw); padding-inline:6px; }
 .ir-settings button[aria-busy=true] { opacity:.65; }
+@media(max-width:540px){
+  .ir-bottom .ir-write{position:absolute;bottom:54px;right:0;background:#352b27ed!important}
+}

@@ -5,6 +5,24 @@ import { createJiti } from 'jiti'
 import * as T from 'three'
 import { conditions, precisionLabels, precisions, toggleEffect } from '../app/components/inkroom/bay/conditions.ts'
 import { weatherAt, weatherCycle } from '../app/components/inkroom/bay/weather.ts'
+import { jacketStyle, publicShelf, shelfLayout } from '../app/components/inkroom/bay/catalogue.ts'
+
+const entries = [
+  { path: '/posts/story' },
+  { path: '/notes/course/lesson' },
+  { path: '/notes/course/private', encryptedDocument: 'hidden' },
+  { path: '/archive' },
+]
+assert.deepEqual(publicShelf(entries), entries.slice(0, 2))
+assert.equal(jacketStyle({path:'/notes/algebra/a',title:'矩阵'}),'geometry')
+assert.equal(jacketStyle({path:'/posts/story',title:'平行宇宙'}),'stars')
+assert.equal(jacketStyle({path:'/posts/diary',title:'夏天'}),'hills')
+for (const [w,h,slots] of [[1280,720,12],[390,820,6],[844,390,12],[320,568,6]]) {
+  const layout = shelfLayout(w,h)
+  assert.equal(layout.slots,slots)
+  assert.ok(layout.slots * layout.pitch * layout.scale < w)
+  assert.ok(.92 * layout.scale < h - 120)
+}
 
 assert.equal(conditions().autoWeather, false)
 assert.equal(conditions().windowDrops, true)

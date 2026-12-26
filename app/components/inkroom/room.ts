@@ -10,7 +10,7 @@ interface WindowView {
   quality?(level:number):void
 }
 
-export function room(scene:T.Group, urban?:CityModule) {
+export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./train')) {
   const r = random(2308)
   const grain = timber()
   const wood = new T.MeshStandardMaterial({ map: grain, roughness: .72 })
@@ -36,7 +36,7 @@ export function room(scene:T.Group, urban?:CityModule) {
     return mesh(new T.TubeGeometry(path,30,radius,9,false),mat,0,0,0)
   }
   const aperture=urban?.opening
-  const view:WindowView = urban ? urban.city(scene,wood,box) : landscape(scene)
+  const view:WindowView = rail ? rail.train(scene,wood,brass) : urban ? urban.city(scene,wood,box) : landscape(scene)
   // Close the two returns at the window wall. In landscape the side rays
   // hit these before reaching the edge of the scenery behind the window.
   const halfWidth=urban?7.65:6.25
@@ -64,6 +64,8 @@ export function room(scene:T.Group, urban?:CityModule) {
     }
     // Desk, plaster reveal and recessed sash. The mullions cast real shadows.
     box(0,-.125,-.12,9,.25,4.64,wood,.045)
+  }
+  if (!urban && !rail) {
     box(-1.1,.25,-2.48,5.92,.16,.62,wood,.025)
     box(0,-1.96,-2.65,18,4.4,.36,cream)
     box(-6,2.4,-2.65,4,4.8,.36,cream)
@@ -79,10 +81,15 @@ export function room(scene:T.Group, urban?:CityModule) {
   }
 
   const cloth = new T.MeshStandardMaterial({ color:0xfff5dc, emissive:0xffdfbb, emissiveIntensity:.16, transparent:true, opacity:.73, side:T.DoubleSide, roughness:1 })
+  if(rail){
+    cloth.color.set(0x7a2533);cloth.emissive.set(0x501723)
+    cloth.opacity=1;cloth.transparent=false
+  }
   const curtains = [-1,1].map(side => {
     const geo = new T.PlaneGeometry(1,1,40,26)
     const curtain = mesh(geo,cloth,aperture ? (side<0?aperture.left+.07:aperture.right-.08) : (side<0?-3.85:1.7),
       aperture ? aperture.top-.08 : 4, aperture ? aperture.z+.27 : -2.14)
+    if(rail)curtain.position.set(side*4.46,4.05,-2.2)
     curtain.castShadow = false
     curtain.renderOrder = 1
     return { geo, side }
@@ -91,26 +98,28 @@ export function room(scene:T.Group, urban?:CityModule) {
   // Small bookcase. Group repeated cloth bindings by color.
   const bindings = [0x635453,0x3e5d58,0x884134,0x8e6035,0xa09577,0x465068,0x543232]
     .map(color=>new T.MeshStandardMaterial({ color }))
-  const shelf=new T.Group()
-  scene.add(shelf)
-  if(aperture) shelf.position.set(.82,0,aperture.z+2.65)
-  box(3.44,1.84,-2.26,2.76,urban?5.65:4.8,.15,trim,0,shelf)
-  for(const x of [2.05,4.79]) box(x,1.91,-1.98,.13,4.85,.76,wood,.016,shelf)
-  for(let row=0;row<4;row++) {
-    const y = .24 + row*1.04
-    box(3.4,y,-1.98,2.76,.095,.8,wood,.014,shelf)
-    for(let x=2.14;x<4.58;) {
-      const w=.1+r()*.16, h=.54+r()*.39, z=-1.78+r()*.09
-      box(x+w/2,y+.05+h/2,z,w,h,.48,bindings[Math.floor(r()*7)]!,.018,shelf)
-      if(r()>.38) for(const f of [.15,.77,.82]) box(x+w/2,y+.05+f*h,z+.242,w*.88,.012,.004,brass,0,shelf)
-      x+=w+.012
+  if(!rail){
+    const shelf=new T.Group()
+    scene.add(shelf)
+    if(aperture) shelf.position.set(.82,0,aperture.z+2.65)
+    box(3.44,1.84,-2.26,2.76,urban?5.65:4.8,.15,trim,0,shelf)
+    for(const x of [2.05,4.79]) box(x,1.91,-1.98,.13,4.85,.76,wood,.016,shelf)
+    for(let row=0;row<4;row++) {
+      const y = .24 + row*1.04
+      box(3.4,y,-1.98,2.76,.095,.8,wood,.014,shelf)
+      for(let x=2.14;x<4.58;) {
+        const w=.1+r()*.16, h=.54+r()*.39, z=-1.78+r()*.09
+        box(x+w/2,y+.05+h/2,z,w,h,.48,bindings[Math.floor(r()*7)]!,.018,shelf)
+        if(r()>.38) for(const f of [.15,.77,.82]) box(x+w/2,y+.05+f*h,z+.242,w*.88,.012,.004,brass,0,shelf)
+        x+=w+.012
+      }
     }
-  }
-  if(aperture) {
-    box(3.4,-.66,-1.98,2.87,1.78,.8,wood,.018,shelf)
-    for (const side of [-1,1]) {
-      box(3.4+side*.697,-.65,-1.56,1.36,1.62,.045,wood,.014,shelf)
-      box(3.4+side*.12,-.35,-1.51,.04,.34,.07,brass,.012,shelf)
+    if(aperture) {
+      box(3.4,-.66,-1.98,2.87,1.78,.8,wood,.018,shelf)
+      for (const side of [-1,1]) {
+        box(3.4+side*.697,-.65,-1.56,1.36,1.62,.045,wood,.014,shelf)
+        box(3.4+side*.12,-.35,-1.51,.04,.34,.07,brass,.012,shelf)
+      }
     }
   }
 
@@ -162,7 +171,7 @@ export function room(scene:T.Group, urban?:CityModule) {
 
 
 
-  if (!urban) {
+  if (!urban && !rail) {
     // Potted vines on the sill.
     const pot = new T.MeshStandardMaterial({color:0xb65337})
     round(-1.2,.526,-2.16,.212,.158,.38,pot)
@@ -310,7 +319,7 @@ export function room(scene:T.Group, urban?:CityModule) {
     },
     move(t:number,read:number) {
       dust.visible=read<1 && light.power>0
-      beam.visible=beamsEnabled && dust.visible
+      beam.visible=!rail && beamsEnabled && dust.visible
       if(read===1) return
       view.move(t)
       dust.position.set(.12*Math.sin(t*.21),.08*Math.cos(t*.37),.092*Math.sin(t*.36))

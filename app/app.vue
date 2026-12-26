@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MusicPlayer from '~/components/MusicPlayer.vue'
+import { roomDocumentKey, type RoomDocument } from '~/components/inkroom/document'
 import { musicPlayerKey, type PlayerControls } from '~/utils/music-player'
 import { vExperimentalGlass } from '~/utils/glass-surfaces'
 import { usePageScrollable } from '~/composables/usePageScrollable'
@@ -15,6 +16,10 @@ import ExperimentalGlass from '~/components/ExperimentalGlass.client.vue'
 
 const musicPlayer = useTemplateRef<PlayerControls>('musicPlayer')
 provide(musicPlayerKey, musicPlayer)
+// Keep the renderer alive while Nuxt exchanges article pages under the dialog.
+const roomDocument=shallowRef<RoomDocument>()
+provide(roomDocumentKey,roomDocument)
+const InkRoom=defineAsyncComponent(()=>import('~/components/inkroom/InkRoom.vue'))
 
 // Start the opt-in import alongside hydration. The adapter reuses this module
 // and remains the sole owner of DOM work and engine error handling.
@@ -259,6 +264,9 @@ useHead(() => ({
   </div>
   <AppearancePanel />
   <MusicPlayer ref="musicPlayer" />
+  <Teleport v-if="roomDocument && route.query.view==='inkroom'" to="body">
+    <InkRoom :key="roomDocument.privateNote ? roomDocument.path : 'public'" v-bind="roomDocument" @close="roomDocument.leave()" />
+  </Teleport>
   <QuickRadialMenu />
   <ExperimentalGlass />
 </template>

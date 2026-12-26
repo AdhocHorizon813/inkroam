@@ -74,13 +74,27 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
     book.add(m)
     return m
   }
-  block(0,.038,0,2*W+.11,.075,H+.092,cloth)
+  const board=block(-(W+.055)/2,.038,0,W+.055,.075,H+.092,cloth)
+  block((W+.055)/2,.038,0,W+.055,.075,H+.092,cloth)
   block(0,.072,0,.11,.052,H+.092,cloth)
-  block(-.23,.078,H*.5+.067,.067,.009,.35,ribbon).rotation.y=-.12
+  const mark=block(-.23,.078,H*.5+.067,.067,.009,.35,ribbon)
+  mark.rotation.y=-.12
   const piles=[-1,1].map(s=>block(s*(W/2+.034),.1,0,W-.075,1,H-.005,edges))
   const left=leaf(true), right=leaf(false), front=leaf(false), back=leaf(true)
   const leaves=[left,right,front,back]
   book.add(...leaves.map(l=>l.mesh))
+  // Hinge the entire left stack about the binding for a newly fetched book.
+  const hinge=new T.Group()
+  hinge.position.y=.184
+  const stack=new T.Group()
+  stack.position.y=-hinge.position.y
+  hinge.add(stack);book.add(hinge)
+  stack.add(board,mark,piles[0]!,left.mesh)
+  const frontCloth=new T.MeshStandardMaterial({roughness:.79,emissive:0xffffff,emissiveIntensity:.61})
+  const jacket=new T.Mesh(new T.PlaneGeometry(W+.05,H+.086).rotateX(-Math.PI/2).rotateZ(Math.PI),frontCloth)
+  jacket.position.set(-W/2,-.001,0)
+  jacket.visible=false
+  stack.add(jacket)
   const cache=new Map<number,T.Texture>()
   const pending=new Map<number,Promise<void>>()
   const total=edition.pages.length
@@ -143,6 +157,15 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
   }
   return {
     book, prepare, shape, trim, movingPrint,
+    cover(map:T.Texture|null){
+      frontCloth.map?.dispose()
+      frontCloth.map=frontCloth.emissiveMap=map
+      frontCloth.needsUpdate=true
+    },
+    unfold(t:number){
+      hinge.rotation.z=-Math.PI*(1-t)
+      jacket.visible=t<1 && !!frontCloth.map
+    },
     sheet: front.mesh.geometry.getAttribute('position'),
     set(index:number) {
       spread=target=index
@@ -170,6 +193,8 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
       for (const tex of cache.values()) tex.dispose()
       cache.clear()
       paper.dispose()
+      frontCloth.map?.dispose()
+      frontCloth.dispose()
       book.removeFromParent()
       book.traverse(obj=>{
         if(obj instanceof T.Mesh) obj.geometry.dispose()

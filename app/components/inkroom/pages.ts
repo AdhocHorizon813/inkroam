@@ -99,7 +99,7 @@ function printBlock(source: HTMLElement, index: number, disclosures: HTMLElement
   return wrapper
 }
 
-function textAt(root: Node, offset: number) {
+export function textAt(root: Node, offset: number) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   while (walker.nextNode()) {
     const node = walker.currentNode as Text
@@ -258,6 +258,7 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
         lastYield = performance.now()
       }
       const heading = part.firstElementChild?.matches('h1,h2,h3,h4')
+      part.dataset.irOffset=String(offset)
       flow.append(part)
       const y = part.getBoundingClientRect().top - flow.getBoundingClientRect().top
       const room = capacity - y

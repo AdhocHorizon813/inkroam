@@ -7,6 +7,8 @@ import { lighting } from './lighting'
 import { shadowSize } from './shadows'
 import { floorY, surveyScale, waterLevel, eyeY } from './survey'
 import { waterfront } from './waterfront'
+import { bookcase } from './bookcase'
+import { shelfBay, shelfRow } from './catalogue'
 
 import type { Shore } from './shore'
 export { fly } from './flight'
@@ -102,6 +104,7 @@ export function hall(group:T.Group,shore:Shore) {
   }
   const finishInset=finish(0x778797,.25)
   const volumes:T.Matrix4[]=[],colors:T.Color[]=[]
+  let firstSlot=0,lastSlot=0
   const jackets=[0x462825,0x193642,0x4d3923,0x4d5049,0x364849,0x714a37,0x565264,0x213038]
   function bind(x:number,y:number,z:number,w:number,h:number,d:number,color:number) {
     volumes.push(new T.Matrix4().makeScale(w,h,d).setPosition(x,y,z))
@@ -125,6 +128,8 @@ export function hall(group:T.Group,shore:Shore) {
       for(let row=0;row<10;row++){
         const y=-.15+row*1.07
         box(side*20.36,y,z,.98,.081,3.48,ebony)
+        const publicRow=side===-1 && i===shelfBay && row===shelfRow
+        if(publicRow)firstSlot=volumes.length
         for(let j=-1.6;j<1.5;){
           const h=.57+rng()*.38, d=.08+rng()*.13
           const x=19.95+rng()*.07
@@ -132,6 +137,7 @@ export function hall(group:T.Group,shore:Shore) {
           if(rng()>.28) bind(side*x,y+h*.75,z+j,.015,.035,d*.8,0xb1986c)
           j+=d+.014
         }
+        if(publicRow)lastSlot=volumes.length
       }
       for(const x of [11,17]) {
         lathe(side*x,ceilingY-.012,z,.174,.174,.025,black)
@@ -139,7 +145,14 @@ export function hall(group:T.Group,shore:Shore) {
       }
     }
   }
+  const library=bookcase(group)
+  const placeholders=volumes.splice(firstSlot,lastSlot-firstSlot)
+  const cloth=colors.splice(firstSlot,lastSlot-firstSlot)
   const shelves=new T.InstancedMesh(unit,new T.MeshStandardMaterial({roughness:.76}),volumes.length)
+  const row=new T.InstancedMesh(unit,shelves.material,placeholders.length)
+  placeholders.forEach((v,i)=>{row.setMatrixAt(i,v);row.setColorAt(i,cloth[i]!)})
+  row.castShadow=row.receiveShadow=true
+  group.add(row)
   volumes.forEach((v,i)=>{shelves.setMatrixAt(i,v);shelves.setColorAt(i,colors[i]!)})
   group.add(shelves)
 
@@ -240,6 +253,7 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(rim)
   group.add(sun,fill,lamp,lamp.target)
   return {
+    library,row,shelves,
     weatherStep:bay.weatherStep,
     conditions(value:Conditions,instant=false){
       bay.conditions(value,instant)

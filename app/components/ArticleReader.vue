@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getTagSlug } from '~/utils/tags'
+import { roomDocumentKey } from './inkroom/document'
 import type { PrivateNoteMetadata } from '~/utils/private-note-metadata'
 import { courseForPath } from '~/utils/courses'
 import ArticleCode from '~/components/content/ArticleCode.vue'
@@ -154,7 +155,18 @@ const articleContent = ref<HTMLElement | null>(null)
 const router = useRouter()
 const roomOpen = computed(() => route.query.view === 'inkroom')
 const roomBody = computed(() => post.value?.encryptedDocument ? privateContent.value : articleContent.value)
-const InkRoom = defineAsyncComponent(() => import('./inkroom/InkRoom.vue'))
+const activeRoom=inject(roomDocumentKey)!
+watchPostEffect(()=>{
+  const body=roomBody.value
+  if(roomOpen.value && readable.value && body && post.value && body.isConnected){
+    activeRoom.value={body,path:post.value.path,privateNote:!!post.value.encryptedDocument,
+      title:displayedPost.value.title || post.value.title,
+      date:displayedPost.value.date?formatDate(displayedPost.value.date):'',leave:leaveRoom}
+  }else if(activeRoom.value?.leave===leaveRoom)activeRoom.value=undefined
+})
+onBeforeUnmount(()=>{
+  nextTick(()=>{if(activeRoom.value?.leave===leaveRoom)activeRoom.value=undefined})
+})
 
 // Keep the article mounted for pagination, unlocked notes and the return
 // position. A shared URL works on static hosts without a second HTML file.
@@ -302,9 +314,6 @@ watch(() => route.fullPath, async () => {
       <CopyArticleLink />
     </footer>
 
-    <Teleport v-if="roomOpen && readable && roomBody" to="body">
-      <InkRoom :body="roomBody" :title="displayedPost.title || post.title" :date="displayedPost.date ? formatDate(displayedPost.date) : ''" @close="leaveRoom" />
-    </Teleport>
     <FootnotePreview :key="post.path" :article="post.encryptedDocument ? privateContent : articleContent" />
     <ImageLightbox
       v-model:open="lightboxOpen"

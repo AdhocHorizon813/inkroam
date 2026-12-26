@@ -2,6 +2,10 @@
 import { pageScrollTop, readingLine, scrollPageTo } from '~/utils/page-scroll'
 import { musicPlayerKey } from '~/utils/music-player'
 import RoomMusic from './RoomMusic.vue'
+import RoomShelf from './RoomShelf.vue'
+import RoomNotes from './RoomNotes.vue'
+import { bookmark, remember } from './progress'
+import type { RoomDocument } from './document'
 import GlassRange from '../GlassRange.vue'
 import { locate, originOf, paginate, type Edition, type Place } from './pages'
 import type { createScene, CameraView } from './scene'
@@ -13,7 +17,7 @@ import { ambienceLabels, startAmbience, type Ambience } from './ambience'
 import { weatherAt } from './bay/weather'
 import './inkroom.css'
 
-const props = defineProps<{ body: HTMLElement; title: string; date: string }>()
+const props = defineProps<RoomDocument>()
 const emit = defineEmits<{ close: [] }>()
 const word = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
@@ -22,6 +26,7 @@ const overlay = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
 const shell = ref<HTMLElement>()
 const view = ref<CameraView>('room')
+const writing=ref(false)
 const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
 const player = inject(musicPlayerKey, null)
 const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|null>(null)
@@ -38,6 +43,8 @@ const views=computed(()=>setting.value==='bay'
 const requested=ref<Setting>()
 const sceneError=ref(false)
 const flying=ref(false)
+const browsing=ref(false)
+const shelf=ref<InstanceType<typeof RoomShelf>>()
 const looking=ref(false)
 const flightButtons=[
   {code:'KeyW',label:'前进'}, {code:'KeyS',label:'后退'},
@@ -52,7 +59,8 @@ const total = computed(() => edition.value?.pages.length || 0)
 const first = computed(() => single.value ? shown.value : shown.value - shown.value%2)
 const last = computed(() => Math.min(first.value+(single.value ? 1 : 2),total.value))
 const back = ref<{ page:number; reference:boolean }[]>([])
-const start = originOf(props.body)
+let start = originOf(props.body)
+if(!props.privateNote && history.state?.inkRoomDesk)start=bookmark(props.path)?.place ?? {block:-1,offset:0}
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
@@ -155,8 +163,34 @@ function fail() {
   detail.value?.close()
   edition.value=undefined
 }
+let layoutId=0
+function savePage(){
+  if(!props.privateNote && edition.value)remember(props.path,focusPlace,last.value-1,total.value)
+}
+function toDesk(){
+  if(!scene)return
+  view.value='desk'
+  browsing.value=false
+  scene.takeBook()
+  dialog.value?.focus({preventScroll:true})
+  store()
+}
+watch(()=>props.body,async body=>{
+  if(!scene || session.signal.aborted)return
+  writing.value=false
+  if(flying.value)toggleFlight()
+  detail.value?.close()
+  panel.value=null
+  moved=false
+  back.value=[]
+  start=focusPlace=(!props.privateNote && bookmark(props.path)?.place) || {block:-1,offset:0}
+  const take=browsing.value
+  await layout()
+  if(!session.signal.aborted && props.body===body && take)toDesk()
+},{flush:'post'})
 async function layout() {
   if(!stage.value || !scene) return
+  const id=++layoutId
   const place=focusPlace
   layingOut=true
   const holder=document.createElement('div')
@@ -165,19 +199,22 @@ async function layout() {
   busy.value=true
   try {
     const next=await paginate(props.body,props.title,props.date,size.value,holder,signal,svgBackground.value)
+    if(id!==layoutId)return
     const n=next.find(place)
     const trail=back.value.map(entry=>({
       ...entry, page:next.find(edition.value!.pages[entry.page]!.place)
     }))
     await scene.setEdition(next,n,level.value)
+    if(id!==layoutId)return
     signal.throwIfAborted()
     for(const old of Array.from(stage.value.children)) if(old!==holder) old.remove()
     back.value=trail
     edition.value=next
     initial=false;ready.value=true
+    if(!props.privateNote && (moved || !bookmark(props.path)))savePage()
     store()
-  } catch {if(!signal.aborted) fail()}
-  finally { layingOut=false }
+  } catch {if(id===layoutId && !signal.aborted) fail()}
+  finally { if(id===layoutId)layingOut=false }
 }
 function changeSize(value:number) {
   if(busy.value || value===size.value || value<minSize || value>maxSize) return
@@ -231,6 +268,19 @@ function toggleLook(){
   looking.value=!looking.value
   scene?.lookAround(looking.value)
   store()
+}
+function browse(enabled:boolean){
+  if(busy.value || requested.value || !scene?.browse(enabled))return
+  browsing.value=enabled
+  openPanel(null)
+  hidden.value=false
+  if(!enabled)dialog.value?.focus({preventScroll:true})
+  wake()
+}
+function canvasClick(e:MouseEvent){
+  if(!hidden.value && !panel.value && ready.value && scene?.hitsShelves(e))browse(true)
+  hidden.value=false
+  openPanel(null)
 }
 function toggleFlight(){
   if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
@@ -318,6 +368,8 @@ function close(place?:Place) {
   else closeTimer=window.setTimeout(finish,330)
 }
 function cancel() {
+  if(writing.value){writing.value=false;return}
+  if(browsing.value){shelf.value?.cancel();return}
   if(panel.value) {
     if(panel.value==='clock') store()
     panel.value=null
@@ -357,6 +409,7 @@ function interact(event:MouseEvent) {
   } else close({block:Number(el.dataset.original ?? el.closest<HTMLElement>('[data-source]')?.dataset.source ?? 0),offset:0})
 }
 function keyboard(e:KeyboardEvent) {
+  if(browsing.value)return
   if(detail.value?.open || closing.value || !dialog.value?.open) return
   if(e.key==='Enter' && (e.target as Element)?.matches('[data-book-link],[data-detail]')) {
     e.preventDefault()
@@ -364,7 +417,7 @@ function keyboard(e:KeyboardEvent) {
     target.click()
     return
   }
-  if(e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return
+  if(e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if(e.code==='KeyP' && !e.isComposing){
     e.preventDefault()
     if(!e.repeat)void capture()
@@ -387,6 +440,7 @@ function wake() {
 }
 onMounted(async()=>{
   load()
+  if(history.state?.inkRoomDesk && setting.value==='bay')view.value='desk'
   dialog.value!.showModal()
   const signal=session.signal
   document.addEventListener('keydown',keyboard,{capture:true,signal})
@@ -426,6 +480,7 @@ onMounted(async()=>{
           focusPlace=edition.value?.pages[n]?.place || start
         }
         page.value=n; single.value=one
+        if(!initial && !layingOut && moved)savePage()
       },
       turn:rustle,failed:fail,
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
@@ -453,9 +508,13 @@ onBeforeUnmount(()=>{
 
 <template>
   <dialog ref="dialog" class="inkroom" aria-label="InkRoom 纸上书房" @cancel.prevent="cancel" @keydown.stop @wheel.stop>
-    <div ref="shell" class="ir-shell" :class="{ 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel, 'is-flying':flying, 'is-looking':looking && view!=='read' }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
-      <canvas ref="canvas" aria-hidden="true" @click="hidden=false;openPanel(null)" />
+    <div ref="shell" class="ir-shell" :class="{ 'is-writing':writing, 'is-ready':ready, 'is-out':closing, 'is-hidden':hidden, 'has-panel':panel, 'is-flying':flying, 'is-looking':looking && view!=='read' }" @pointermove="wake" @focusin="wake" @pointerdown="wake">
+      <canvas ref="canvas" aria-hidden="true" @click="canvasClick" />
+      <RoomShelf v-if="browsing && scene" ref="shelf" :scene="scene" @leave="browse(false)" @desk="toDesk" />
       <div ref="overlay" class="ir-overlay" @click="interact" />
+      <RoomNotes v-if="ready && overlay && edition" :key="path" :path="path" :private-note="privateNote"
+        :open="writing" :overlay="overlay" :edition="edition" :first="first" :last="last"
+        @close="writing=false" @turn="turn" @jump="jump($event)" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
       <dialog ref="detail" class="ir-detail" aria-label="放大查看" @close="magnified?.replaceChildren()" @click.self="detail?.close()">
         <button type="button" @click="detail?.close()">返回书页</button>
@@ -468,7 +527,7 @@ onBeforeUnmount(()=>{
         <p>{{ failed ? '书房未能打开，原文仍在。' : '漫游纸上，终有所栖。' }}</p>
       </div>
       <div v-if="captureError" class="ir-glass ir-capture-error" role="status">截图失败，请稍后重试</div>
-      <div class="ir-toolbar ir-top">
+      <div v-if="!browsing && !writing" class="ir-toolbar ir-top">
         <button type="button" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-leave" @click="close()"><span aria-hidden="true">←</span> 返回原文</button>
         <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-tools">
           <button class="ir-time" :aria-expanded="panel==='clock'" @click="openPanel('clock')">
@@ -621,7 +680,7 @@ onBeforeUnmount(()=>{
         <i />
         <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
       </div>
-      <div v-else-if="ready" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
+      <div v-else-if="ready && !browsing && !writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
         <template v-if="view!=='harbour'">
           <button v-if="back.length" aria-label="回到引用位置" :disabled="busy" @click="jump(back[back.length-1]!.page,'return')">↩</button>
           <button aria-label="上一页" :disabled="!first || busy" @click="turn(-1)">‹</button>
@@ -630,6 +689,8 @@ onBeforeUnmount(()=>{
           <i />
         </template>
         <button v-for="entry in views" :key="entry.id" :disabled="busy" :aria-pressed="view===entry.id" @click="changeView(entry.id)">{{ entry.text }}</button>
+        <button v-if="setting==='bay'" class="ir-browse" :disabled="busy || !!requested" @click="browse(true)">书架</button>
+        <button v-if="view==='read'" class="ir-write" :disabled="busy" @click="openPanel(null);writing=true">随记</button>
       </div>
     </div>
   </dialog>

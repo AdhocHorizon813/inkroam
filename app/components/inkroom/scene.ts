@@ -4,6 +4,7 @@ import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
 import { conditions, type Conditions } from './bay/conditions'
+import { shelfDistance, shelfLayout, shelfOrigin, type ShelfEntry } from './bay/catalogue'
 import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
 import type { fly } from './bay/flight'
 import type { SettingSource } from './settings'
@@ -47,6 +48,7 @@ function buildRoom(source:SettingSource) {
   const group=new T.Group()
   try {
     if(source.id==='bay') return { ...source.module.hall(group,source.shore), fly:source.module.fly, group, id:source.id }
+    if(source.id==='train')return {...room(group,undefined,source.module),group,id:source.id}
     return { ...room(group,source.id==='city' ? source.module : undefined), group, id:source.id }
   } catch(error) { disposeRoom(group); throw error }
 }
@@ -71,6 +73,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let edition:Edition | undefined
   let page=0, w=1, h=1, single=false, quality=1
   let view:CameraView='room'
+  let browsing=false
   let flight:ReturnType<typeof fly>|undefined
   let frame=0, disposed=false, busy=false, dirty=true
   let elapsed=0, last=0, duration=0, started=0, read=0, fromRead=0
@@ -100,9 +103,11 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     book?.view(read,false)
   }
   function show() {
-    if(disposed || flight || !book || !edition || view!=='read' || duration || drag || motion) return
+    if(disposed || browsing || flight || !book || !edition || view!=='read' || duration || drag || motion) return
     const n=spread(page)
-    printSpread(overlay,camera,book,edition,w,h,[0,1].map(i=>single && n+i!==page ? -1 : n+i))
+    // A sliver of the facing leaf can still be visible beside the scratchpad.
+    const leaves=printSpread(overlay,camera,book,edition,w,h,[n,n+1])
+    leaves.forEach((leaf,i)=>{if(leaf)leaf.node.inert=single && n+i!==page})
   }
   function bend(t:number,index:number) {
     // Keep the resting spread intact while textures load or a finger is
@@ -140,6 +145,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       eye.set(-2.08-narrow*1.13,2.14+narrow*.23,6.55+narrow*.85)
       look.set(-.79-narrow*1.34,.87-narrow*.15,-.7)
     }
+    if(env.id==='train' && view==='room'){
+      eye.set(0,2.16,5.08+Math.max(0,1.2-ratio)*2)
+      look.set(0,1.36,-.72)
+    }
     if(env.id==='bay' && view==='room') {
       const portrait=T.MathUtils.smoothstep(1.48-ratio,0,1.08)
       const depth=eyeZ-portrait*26
@@ -157,7 +166,12 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       eye.set(22,waterLevel+1.3,-51).sub(origin).multiplyScalar(surveyScale).add(origin)
       look.set(16,waterLevel+1.3+120*halfHeight*.19,-171).sub(origin).multiplyScalar(surveyScale).add(origin)
     }
-    camera.far=env.id==='bay'?bayFar:env.id==='city'?86:45
+    if(browsing){
+      look.copy(shelfOrigin)
+      eye.copy(look);eye.x+=shelfDistance
+      fov=2*Math.atan(shelfLayout(w,h).span/(2*shelfDistance))*180/Math.PI
+    }
+    camera.far=env.id==='bay'?bayFar:env.id==='train'?170:env.id==='city'?86:45
     // A long dolly needs more time close to the desk, where parallax is strongest.
     if(env.id==='bay' && (fromEye.z>8 || eye.z>8)) {
       const a=fromEye.z+2, b=eye.z+2
@@ -170,12 +184,13 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     // Keep the horizon level with an off-axis eye. Ease back to the
     // overhead orientation as the camera approaches the book's normal.
     camera.up.set(env.id==='city' ? (target.x-camera.position.x)/Math.max(1,camera.position.z-target.z) : 0,env.id==='bay'?1:0,view==='harbour'?0:-1)
+    if(env.id==='bay')camera.up.z*=1-T.MathUtils.smoothstep(Math.abs(camera.position.x),0,15)
     camera.lookAt(target)
     camera.updateProjectionMatrix()
     baseRotation.copy(camera.quaternion)
     if(duration){yaw=fromYaw*(1-t);pitch=fromPitch*(1-t)}
     orient()
-    read=T.MathUtils.lerp(fromRead,view==='read'?1:0,t)
+    read=T.MathUtils.lerp(fromRead,!browsing && view==='read'?1:0,t)
     book?.view(read,false)
     renderer.shadowMap.needsUpdate=true
   }
@@ -190,6 +205,55 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     if(!duration) { pose(1);show() }
     else {fromYaw=yaw;fromPitch=pitch}
     dirty=true
+  }
+  function takeBook(){
+    if(!book || env.id!=='bay' || !browsing)return
+    const b=book
+    const cover=env.library.take()
+    env.row.visible=true
+    browsing=false
+    view='desk'
+    refresh(true)
+    if(!cover || reduced.matches){cover?.dispose();return}
+    b.cover(cover)
+    lock(true)
+    const start=performance.now()
+    const deskEye=camera.position.clone(),deskTarget=target.clone(),deskFov=camera.fov
+    const shelfEye=new T.Vector3().copy(shelfOrigin)
+    shelfEye.x+=shelfDistance
+    const shelfFov=2*Math.atan(shelfLayout(w,h).span/(2*shelfDistance))*180/Math.PI
+    const upright=new T.Quaternion().setFromEuler(new T.Euler(Math.PI/2,.15,0,'YXZ'))
+    const flat=new T.Quaternion()
+    const landing=new T.Vector3(0,0,Z)
+    const centre=new T.Vector3()
+    motion=now=>{
+      const time=(now-start)/1000
+      const travel=ease(clamp(time/1.55))
+      const lower=ease(clamp((time-1.12)/.82))
+      const open=ease(clamp((time-1.91)/.8))
+      camera.position.lerpVectors(shelfEye,deskEye,travel)
+      camera.position.y+=1.4*Math.sin(travel*Math.PI)
+      camera.position.z+=3*Math.sin(travel*Math.PI)
+      target.lerpVectors(shelfOrigin,deskTarget,travel)
+      camera.up.set(0,1,-travel)
+      camera.lookAt(target)
+      camera.fov=T.MathUtils.lerp(shelfFov,deskFov,travel)+12*Math.sin(travel*Math.PI)
+      camera.updateProjectionMatrix()
+      camera.updateMatrixWorld()
+      const obj=b.book
+      obj.quaternion.copy(camera.quaternion).multiply(upright).slerp(flat,lower)
+      centre.set(W/2,.18,0).multiply(obj.scale).applyQuaternion(obj.quaternion)
+      obj.position.set(0,.06-.27*travel,-1.88).applyMatrix4(camera.matrixWorld).sub(centre).lerp(landing,lower)
+      b.unfold(open)
+      renderer.shadowMap.needsUpdate=true
+      if(open===1){
+        b.cover(null)
+        motion=null
+        refresh(true)
+        lock(false)
+      }
+    }
+    motion(start)
   }
   function freeWorld(enabled:boolean){
     if(disposed || env.id!=='bay' || busy || motion || drag)return false
@@ -259,6 +323,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       }
     }
     const dt=Math.min(100,now-last)/1000
+    if(browsing && env.id==='bay' && env.library.step(reduced.matches?1:dt))dirty=true
     const resting=!motion && !duration && !drag
     if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')) || now-last<1000/[24,36,60][quality]! - 1)) return
     const flying=flight?.update(dt)
@@ -416,7 +481,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     } catch {if(!disposed) cb.failed()}
   }
   function down(e:PointerEvent) {
-    if(flight || panStart || !book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
+    if(browsing || flight || panStart || !book || busy || duration || cb.blocked() || e.button!==0 || !e.isPrimary) return
     const x=e.clientX/w,y=e.clientY/h
     ray.setFromCamera(new T.Vector2(2*x-1,1-2*y),camera)
     const hit=book.hit(ray)
@@ -479,6 +544,39 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   env.move(0,0);resize();visibility()
   return {
     setEdition,jump,flip,changeRoom,freeWorld,capture,
+    takeBook,
+    reverse(value:boolean){
+      if(env.id==='bay' && browsing){env.library.reverse(value);dirty=true}
+    },
+    hitsShelves(e:MouseEvent){
+      if(env.id!=='bay' || view!=='room' || duration || busy || flight || browsing)return false
+      ray.setFromCamera(new T.Vector2(2*e.clientX/w-1,1-2*e.clientY/h),camera)
+      return !!ray.intersectObject(env.shelves,false).length
+    },
+    browse(enabled:boolean){
+      if(env.id!=='bay' || flight || drag || motion || busy)return false
+      browsing=enabled
+      if(!enabled){
+        env.library.reset()
+        env.row.visible=true
+      }
+      yaw=pitch=0
+      recenter()
+      refresh(view==='harbour' || view==='read')
+      return true
+    },
+    shelve(entries:ShelfEntry[]){
+      if(!browsing || env.id!=='bay')return
+      env.row.visible=!entries.length
+      env.library.populate(entries,shelfLayout(w,h).pitch)
+      renderer.shadowMap.needsUpdate=dirty=true
+    },
+    pick(index:number,preview:boolean){
+      if(!browsing || env.id!=='bay')return
+      if(preview)env.library.hover(index)
+      else env.library.select(index)
+      dirty=true
+    },
     flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
     lookAround(enabled:boolean){
       looking=enabled
