@@ -26,7 +26,7 @@ export function weatherAt(ms:number){
   const shower=smooth(peak-74,peak,t)*(1-smooth(peak+56,peak+144,t))
   const strength=.79+.16*Math.sin(t*.057+seed*12)+.05*Math.sin(t*.137)
   const water=mist?0:shower*strength
-  const residue=mist?0:smooth(peak-74,peak+10,t)*(1-smooth(peak+140,592,t))
+  const residue=mist?0:smooth(peak-74,peak+10,t)*(1-smooth(peak+56,592,t))
   const fog=(mist?.94:.12+.26*seed)*smooth(20,peak,t)*(1-smooth(peak+63,474,t))
   const frame:WeatherFrame={
     cover:clouds*(mist?.74:snowing?.87:.94),fog:fog*.008,
@@ -52,11 +52,17 @@ function manual(s:Conditions):WeatherFrame{
   }
 }
 
+const drainTime=240000
 export function weatherCycle(){
   let automatic=false,started=0,duration=3200
+  let clearingAt=-Infinity
   let from:WeatherFrame|undefined, target:WeatherFrame|undefined
   function sample(ms:number):WeatherFrame{
-    const goal=automatic?weatherAt(ms).frame:target!
+    let goal=automatic?weatherAt(ms).frame:target!
+    if(!automatic && clearingAt!==-Infinity){
+      const left=Math.max(0,1-(ms-clearingAt)/drainTime)
+      goal={...goal,wet:goal.wet*left,glass:goal.glass*left}
+    }
     if(!from)return goal
     const t=smooth(0,duration,ms-started)
     if(t===1){from=undefined;return goal}
@@ -72,7 +78,12 @@ export function weatherCycle(){
       // Precision and lighting controls must not restart a passing shower.
       if(target && automatic===s.autoWeather &&
         (automatic || (Object.keys(next) as (keyof WeatherFrame)[]).every(k=>target![k]===next[k])))return
-      from=target && !instant?sample(ms):undefined
+      const previous=target?sample(ms):undefined
+      from=instant?undefined:previous
+      // The clearing preset supplies a finite initial puddle only when
+      // selected from dry weather. After rain keep the actual waterline.
+      if(s.autoWeather || !s.clearingRain)clearingAt=-Infinity
+      else if(clearingAt===-Infinity)clearingAt=previous?.rain ? ms-drainTime : ms
       // A slider should track the hand. Keep the longer transition when
       // a front arrives, departs or changes between rain and snow.
       duration=target && !automatic && !s.autoWeather &&
@@ -87,27 +98,46 @@ export function weatherCycle(){
   }
 }
 
-// Surface water outlasts a ten-minute weather front. Use wall time, like
-// weatherAt, so accelerated sunset previews do not instantly dry the pavement.
+// Standing water drains over minutes. The much slower surface stain only
+// darkens the pavement and cannot hold a puddle at a fixed minimum depth.
 export function rainHistory(){
   const key='inkroom-last-rain'
-  let last=0
-  try{last=Number(localStorage.getItem(key))||0}catch{}
-  return (ms:number,rain:number,automatic:boolean,wet:number)=>{
-    if(automatic && ms-last>600000){
+  let last=-Infinity,peak=0,saved=-Infinity,wasRaining=false,initialized=false
+  return (ms:number,rain:number,automatic:boolean,wet:number,memory=true)=>{
+    if(!initialized && memory){
+      try{
+        const data=JSON.parse(localStorage.getItem(key)??'null')
+        const stamp=typeof data==='number'?data:data?.time
+        if(Number.isFinite(stamp) && stamp<=ms){
+          saved=last=stamp
+          // Earlier versions persisted only the timestamp.
+          if(typeof data==='number')peak=.68
+          else if(Number.isFinite(data.wet))peak=Math.min(1,Math.max(0,data.wet))
+        }
+      }catch{}
+    }
+    initialized=true
+    if(automatic && memory && ms-last>600000){
       // Recover a shower that passed while the page was closed.
       const start=Math.floor(ms/600000)*600000
       for(let i=0;i<4;i++){
         const t=start+240000-i*600000
-        if(t<=ms && weatherAt(t).frame.rain>.25){last=Math.max(last,t);break}
+        if(t>ms || t<=last)continue
+        const past=weatherAt(t).frame
+        if(past.rain>.25){last=t;peak=past.wet;break}
       }
     }
-    // Do not let the first few drops snap a dry street to the retained
-    // water level while the rain transition is still filling the hollows.
-    if(rain>.15 && wet>=.68 && ms-last>=60000){
+    const retained=Math.max(0,peak-Math.max(0,ms-last)/drainTime)
+    if(wet>0 && wet>=retained){
       last=ms
-      try{localStorage.setItem(key,String(ms))}catch{}
+      peak=wet
     }
-    return last>0 && last<=ms?.68*(1-smooth(0,18*3600000,ms-last)):0
+    if(memory && last>saved && (ms-saved>=15000 || (wasRaining && !rain))){
+      saved=last
+      try{localStorage.setItem(key,JSON.stringify({time:last,wet:peak}))}catch{}
+    }
+    wasRaining=rain>0
+    const damp=memory?peak*.32*(1-smooth(0,18*3600000,ms-last)):0
+    return {water:Math.max(wet,retained),damp}
   }
 }

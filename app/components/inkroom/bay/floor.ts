@@ -117,7 +117,7 @@ const shader = {
       float beam=(1.-smoothstep(ceilingY-.11,ceilingY+.06,aperture.y))*(1.-smoothstep(20.52,20.78,abs(aperture.x)));
       // Only the corresponding direct light is occluded. Reflected light
       // and diffuse skylight stay independent of the desk lamp's shadow.
-      col+=vec3(.128,.084,.056)*(sunColor*direct*sunlight()*beam+deskLight(world));
+      col+=vec3(.128,.084,.056)*(sunColor*direct*sunlight(0.)*beam+deskLight(world));
       col*=grain*(1.-joint*.42);
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>

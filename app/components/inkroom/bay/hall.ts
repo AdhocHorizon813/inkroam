@@ -6,7 +6,7 @@ import { paint, random, timber } from '../landscape'
 import { oakFloor } from './floor'
 import type { Conditions } from './conditions'
 import { lighting } from './lighting'
-import { shadowSize } from './shadows'
+import { readingShadows, shadowSize, turnShadows } from './shadows'
 import { floorY, surveyScale, waterLevel, eyeY } from './survey'
 import { waterfront } from './waterfront'
 import { bookcase } from './bookcase'
@@ -269,6 +269,8 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(sun,fill,lamp,lamp.target)
   return {
     library,row,shelves,
+    focusShadows:readingShadows(sun),
+    turnShadows:turnShadows(sun,lamp),
     decorate:decor.decorate,
     calendar:bay.calendar,
     weatherStep:bay.weatherStep,
@@ -280,6 +282,8 @@ export function hall(group:T.Group,shore:Shore) {
       lamp.shadow.radius=value.softShadows?3.4:.25
     },
     render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
+      // A camera-only refresh of the street map must not redraw the hall.
+      sun.shadow.autoUpdate=lamp.shadow.autoUpdate=renderer.shadowMap.needsUpdate
       if(read<1)bay.prepare(renderer,camera)
       light.render(renderer,scene,camera,read)
     },
@@ -287,8 +291,11 @@ export function hall(group:T.Group,shore:Shore) {
       light.quality(level)
       floor.quality(level)
       bay.quality(level)
-      shadowSize(sun,[1024,2048,4096][level]!)
-      shadowSize(lamp,[512,1024,2048][level]!)
+    },
+    shadows(size:number){
+      bay.shadows(size)
+      shadowSize(sun,size)
+      shadowSize(lamp,size/2)
     },
     time(minutes:number) {
       decor.time(minutes)

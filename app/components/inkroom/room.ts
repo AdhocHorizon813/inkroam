@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { readingShadows, shadowSize, turnShadows } from './bay/shadows'
 import { steam } from './steam'
 import { furnishings3D } from './furnishing'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -298,10 +299,10 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
   let beamsEnabled = true
   return {
     decorate:decor.decorate,
+    focusShadows:readingShadows(sun),
+    turnShadows:turnShadows(sun),
+    shadows(size:number){shadowSize(sun,size)},
     quality(level:number) {
-      const size=[512,1024,2048][level]!
-      sun.shadow.mapSize.set(size,size)
-      sun.shadow.map?.dispose(); sun.shadow.map=null
       specks.setDrawRange(0,[48,180,380][level]!)
       beamsEnabled=level>0
       view.quality?.(level)
@@ -317,7 +318,7 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
         light.slope=T.MathUtils.clamp((18.9-mins/60)*.093,.016,1.4)
       }
       view.relight(light,mins)
-      sun.position.set(light.dx*8,light.slope*8,-8)
+      sun.position.set(light.dx*8,light.slope*8,-8).add(sun.target.position)
       sun.color.copy(light.sun); sun.intensity=light.power
       fill.color.copy(light.ambient)
       fill.intensity=2.05-light.lamp*1.24

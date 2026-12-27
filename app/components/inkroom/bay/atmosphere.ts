@@ -5,7 +5,8 @@ import { random } from '../landscape'
 // separately so the light march can skip the finest detail.
 export function cloudNoise(){
   const size=64, cells=8
-  const r=random(150)
+  // Generate once per bay visit. Mountains, sky and reflections share it.
+  const r=random(Math.floor(Math.random()*0x100000000))
   const seeds=Float32Array.from({length:cells**3*6},()=>r()-.5)
   const cell=(x:number,y:number,z:number)=>6*((x&7)+8*(y&7)+64*(z&7))
   const voxels=new Uint8Array(size**3*4)
@@ -101,7 +102,7 @@ export const atmosphere=`
     // Intersect a horizontal ice layer. Straight wind streaks converge
     // towards the horizon without wrapping around the observer.
     vec2 p=ray.xz*(1.32/max(.035,ray.y));
-    p=mat2(.96,.28,-.28,.96)*p+vec2(.008,-.001)*seconds;
+    p=mat2(.96,.28,-.28,.96)*p+cloudOffset+vec2(.008,-.001)*seconds;
     float footprint=max(length(dFdx(p)),length(dFdy(p)));
     float fade=smoothstep(.038,.18,ray.y)*(1.-smoothstep(.10,.47,footprint));
     if(fade<=0.)return air;

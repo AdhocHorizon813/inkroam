@@ -20,6 +20,12 @@ export const precisionLabels={
 export type PrecisionKey=keyof typeof precisionLabels
 export const precisions=[25,50,75,100] as const
 export type Precision=typeof precisions[number]
+export const shadowSizes=Array.from({length:17},(_,i)=>i*1024)
+export type ShadowSize=typeof shadowSizes[number]
+export function shadowResolution(size:ShadowSize,level:number,bay:boolean,limit:number){
+  const automatic=(bay?1024:512)*2**level
+  return Math.min(size||automatic,limit)
+}
 export const performanceLabels={
   contactShadows:'接触阴影',traffic:'城市车流',windowDrops:'玻璃雨滴',
   pedestrians:'滨江行人',aircraft:'远处航班',shoreWaves:'岸边涟漪',steam:'杯中热气',
@@ -30,6 +36,7 @@ export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWea
   rainIntensity:typeof intensities[number]['rate']
   snowIntensity:typeof intensities[number]['rate']
   visibility:typeof visibilities[number]
+  shadowSize:ShadowSize
 }
 function precision(value:unknown){
   return precisions.find(p=>p===value)??100
@@ -51,6 +58,7 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
     rainIntensity:intensity(saved?.rainIntensity),
     snowIntensity:intensity(saved?.snowIntensity),
     visibility:visibilities.find(m=>m===saved?.visibility)??3750,
+    shadowSize:shadowSizes.find(n=>n===saved?.shadowSize)??0,
     cloudPrecision:precision(saved?.cloudPrecision),
     // Older profiles had one precision for both volume passes.
     mountainPrecision:precision(saved?.mountainPrecision===undefined ? saved?.cloudPrecision : saved.mountainPrecision),

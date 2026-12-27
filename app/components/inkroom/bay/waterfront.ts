@@ -16,7 +16,7 @@ import { airTraffic } from './aircraft'
 import { observationWheel } from './observation-wheel'
 import { eyeY, eyeZ, surveyGLSL, surveyScale } from './survey'
 import { river } from './river'
-import { shadowSize } from './shadows'
+import { shadowSize, streetShadows } from './shadows'
 
 const fragmentShader=`
   ${valleyClouds}
@@ -50,12 +50,13 @@ export function waterfront(group:T.Group,shore:Shore) {
     ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
-    blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},
+    blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
     weather:{value:cloudNoise()},seconds:{value:0},
+    cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
@@ -84,9 +85,10 @@ export function waterfront(group:T.Group,shore:Shore) {
   const glass=new T.Vector3()
   function updateWeather(ms:number){
     const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
-    const remaining=sky.weatherMemory?residue(ms,rain,sky.autoWeather,wet):0
-    nextDrying=remaining>0?ms+60000:Infinity
-    uniforms.climate.value.set(cover,fog,Math.max(wet,remaining*(1-frost)),frost)
+    const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
+    nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
+    uniforms.climate.value.set(cover,fog,water*(1-frost),frost)
+    uniforms.damp.value=damp*(1-frost)
     uniforms.rainfall.value=rain
     precipitate(rain,snow)
     glass.x=sky.windowDrops?film:0
@@ -125,6 +127,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   // Supplies a wide shadow map only. Direct light is evaluated in the
   // district and river shaders, so this must never double-light the book.
   const key=new T.DirectionalLight(0xffffff,0)
+  const keyDirection=new T.Vector3()
   key.castShadow=true
   key.target.position.set(0,0,-141)
   const radius=121*surveyScale
@@ -134,6 +137,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   key.shadow.autoUpdate=false
   key.shadow.camera.updateProjectionMatrix()
   exterior.add(key,key.target)
+  const streets=streetShadows(exterior,uniforms.sunDir.value)
   return {
     glass,
     impacts:drops.uniforms,
@@ -149,8 +153,10 @@ export function waterfront(group:T.Group,shore:Shore) {
     },
     weatherStep(ms:number){
       if(!cycle.active && ms<nextDrying)return false
+      const changing=cycle.active
       updateWeather(ms)
-      return true
+      // Drying changes material uniforms only, not the sun or shadow maps.
+      return changing?'light':'surface'
     },
     radiance:uniforms.litOffices.value,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
@@ -159,10 +165,15 @@ export function waterfront(group:T.Group,shore:Shore) {
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
       probe.update(renderer)
+      streets.update(renderer,camera)
+      if(key.shadow.needsUpdate)renderer.shadowMap.needsUpdate=true
     },
     quality(level:number){
       uniforms.detail.value=level
-      shadowSize(key,[1024,2048,4096][level]!)
+    },
+    shadows(size:number){
+      shadowSize(key,size)
+      streets.resize(size)
     },
     conditions(value:Conditions,instant=false){
       sky=conditions(value)
@@ -175,6 +186,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.shoreWaves.value=sky.shoreWaves
       uniforms.puddleReflections.value=sky.reflections
       key.shadow.radius=sky.softShadows?1.8:.25
+      streets.soften(sky.softShadows)
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0
       uniforms.linked.value=sky.linked?1:0
@@ -193,8 +205,11 @@ export function waterfront(group:T.Group,shore:Shore) {
         state.night+=shade*.24*(1-state.night)
         uniforms.night.value=state.night
       }
-      key.position.copy(key.target.position).addScaledVector(state.dir,178)
-      key.shadow.needsUpdate=true
+      if(!keyDirection.equals(state.dir)){
+        keyDirection.copy(state.dir)
+        key.position.copy(key.target.position).addScaledVector(state.dir,178)
+        key.shadow.needsUpdate=true
+      }
       return state
     },
     move(seconds:number,read:number){

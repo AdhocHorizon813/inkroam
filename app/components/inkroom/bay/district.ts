@@ -63,7 +63,7 @@ function chamferedBox(){
   return new T.ExtrudeGeometry(points,{depth:1,bevelEnabled:false}).translate(0,0,-.5)
 }
 
-export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>},skyCapture:T.Texture){
+export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>;damp:T.IUniform<number>},skyCapture:T.Texture){
   const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
   const mountain=hinterland(group,state)
   const records=new Int16Array(model)
@@ -77,7 +77,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
   const roofs=roofMap(records,palette)
   const material=new T.ShaderMaterial({
     uniforms:{climate,airDepth,linked,seconds,leaves:state.leaves,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools},
-      retention:{value:retention},puddleReflections:state.puddleReflections},
+      retention:{value:retention},puddleReflections:state.puddleReflections,dampFilm:state.damp},
     vertexShader:`
       ${shadowVertex}
       ${surveyGLSL}
@@ -120,6 +120,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       uniform vec4 climate;
       uniform sampler2D pools,retention;
       uniform bool puddleReflections;
+      uniform float dampFilm;
       uniform vec3 solar;
       uniform float emission[${emission.length}];
       uniform vec3 horizon,sunDir,sunLight,skyLight,leaves;
@@ -130,12 +131,12 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         // Subpixel cables can extrapolate the normal outside the triangle
         // under MSAA. Bound the specular lobe before it reaches the HDR mips.
         vec3 normalDir=n*inversesqrt(max(dot(n,n),.000001));
-        float sun=clamp(dot(normalDir,sunDir),0.,1.)*sunlight();
+        float distanceToEye=length(surveyPoint(cameraPosition)-world);
+        float sun=clamp(dot(normalDir,sunDir),0.,1.)*streetSunlight(distanceToEye);
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float elevation=world.y-(${waterLevel});
         float h=clamp(elevation*.15,0.,1.);
-        float distanceToEye=length(surveyPoint(cameraPosition)-world);
         float haze=smoothstep(119.,355.,distanceToEye);
         vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.029,.044,.122),night);
         vec3 diffuse=(albedo*(.18+.31*h)*skyLight+(.017+.24*glass)*sky)*(1.-night*.82);
@@ -228,7 +229,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         }
         float upward=smoothstep(.55,.95,normalDir.y);
         if(light==0.){
-          float damp=upward*climate.z*linked;
+          float damp=upward*max(climate.z,(id==17 || id==18)?dampFilm:0.)*linked;
           if((id==17 || id==18) && detail>.5 && puddleReflections){
             // Porous damp substrate, saturated rim and smooth water layer.
             color=mix(color,color*.61+sky*(.018+.075*glass),damp);

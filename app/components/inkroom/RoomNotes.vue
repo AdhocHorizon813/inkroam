@@ -139,12 +139,12 @@ function add(){
 <style>
 .ir-overlay ::highlight(inkroom-mark){background:#f4c44685}
 .ir-counter{font-size:12px;font-variant-numeric:tabular-nums;margin-left:5px}
-.ir-page button.ir-corner{pointer-events:auto;position:absolute;top:0;width:50px;height:50px;padding:0;border:0;background:none;cursor:pointer;filter:drop-shadow(-1px 2px 2px #5a310d33)}
+.ir-page button.ir-corner{pointer-events:auto;position:absolute;top:0;width:50px;height:50px;padding:0;border:0;background:none;cursor:pointer}
 .ir-corner.right{right:0}
 .ir-corner.left{left:0;transform:scaleX(-1)}
-.ir-corner:before,.ir-corner:after{content:"";position:absolute;inset:0;background:#ae7448;clip-path:polygon(0 0,100% 0,100% 100%);transform-origin:top right;transform:scale(.32);opacity:.42;transition:transform .22s,opacity .18s}
+.ir-corner:before,.ir-corner:after{content:"";position:absolute;inset:0;background:#ae7448;clip-path:polygon(0 0,100% 0,100% 100%);transform-origin:top right;transform:scale(0);opacity:0;transition:transform .22s,opacity .18s}
 .ir-corner:after{background:linear-gradient(45deg,#d8b98e,#fff1c8 46%,#ab7746 52%);clip-path:polygon(0 0,0 100%,100% 100%);opacity:0}
-.ir-corner:is(:hover,:focus-visible):before{transform:scale(.67)}
+.ir-corner[aria-pressed=true]{filter:drop-shadow(-1px 2px 2px #5a310d33)}
 .ir-corner[aria-pressed=true]:before,.ir-corner[aria-pressed=true]:after{transform:scale(.88);opacity:1}
 .ir-notes .fold-list{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid #62412326}
 .ir-notes .fold-list span{opacity:.72}

@@ -10,6 +10,7 @@ import { finishes, furnishings } from './decor'
 import { bookmark, remember } from './progress'
 import type { RoomDocument } from './document'
 import GlassRange from '../GlassRange.vue'
+import ShadowQuality from './ShadowQuality.vue'
 import { locate, originOf, paginate, type Edition, type Place } from './pages'
 import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
@@ -71,6 +72,12 @@ if(!props.privateNote && history.state?.inkRoomDesk)start=bookmark(props.path)?.
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
+const shadowLimit=ref(0)
+function setShadowSize(size:typeof weather.shadowSize){
+  if(weather.shadowSize===size)return
+  weather.shadowSize=size
+  applyWeather()
+}
 const intensityKey=computed(()=>weather.rain?'rainIntensity':'snowIntensity')
 const visibilityIndex=computed({
   get:()=>visibilities.indexOf(weather.visibility),
@@ -530,6 +537,7 @@ onMounted(async()=>{
       turn:rustle,failed:fail,
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
+    shadowLimit.value=scene.shadowLimit
     scene.conditions(weather)
     scene.decorate({...decor})
     scene.time(clock.snapshot().minutes,clock.day.value)
@@ -631,6 +639,7 @@ onBeforeUnmount(()=>{
             <span>画质</span>
             <button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button>
           </div>
+          <ShadowQuality :size="weather.shadowSize" :limit="shadowLimit" @select="setShadowSize" />
           <div v-for="(label,key) in precisionLabels" :key="key" class="ir-options ir-precision" role="group" :aria-label="label">
             <span>{{ label }}</span>
             <button v-for="value in precisions" :key="value" :aria-pressed="weather[key]===value"
@@ -755,6 +764,7 @@ onBeforeUnmount(()=>{
             <button role="switch" aria-label="显示 SVG 背景" :aria-checked="svgBackground" :disabled="busy" @click="toggleBackground"><span /></button>
           </div>
           <div v-if="setting!=='bay'" class="ir-options">画质<button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button></div>
+          <ShadowQuality v-if="setting!=='bay'" :size="weather.shadowSize" :limit="shadowLimit" @select="setShadowSize" />
           <div v-if="setting!=='bay'" class="ir-options ir-setting">
             <span>杯中热气</span>
             <button role="switch" aria-label="杯中热气" :aria-checked="weather.steam" @click="weather.steam=!weather.steam; applyWeather()"><span /></button>

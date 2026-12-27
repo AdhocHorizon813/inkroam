@@ -101,8 +101,10 @@ export function landscape(scene: T.Group) {
     for (let i = 0; i < 740; i++) c.fillRect(r()*1536,r()*400,r()*2,1.3)
   }))
   const clouds = plane(-10, paint(2048, 896, c => {
+    // Vary the clouds without advancing the seeded terrain generator.
+    const offset=Math.random()
     for (let k = 0; k < 42; k++) {
-      const x = r()*2048, y = 130 + r()*346, size = 12 + r()*62
+      const x = ((r()+offset)%1)*2048, y = 130 + r()*346, size = 12 + r()*62
       for (let j = 0; j < 55; j++) {
         const a = (r()-.5)*4, rad = (.12+r()*.42)*size
         const h = y - (1-Math.abs(a)*.5)*size*r()*.8

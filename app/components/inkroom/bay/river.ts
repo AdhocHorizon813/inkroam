@@ -127,7 +127,7 @@ const water={
         }
       }else mirror=baked(ray,ripple);
       float fresnel=.021+.979*pow(1.-clamp(dot(n,-ray),0.,1.),5.);
-      float visible=sunlight();
+      float visible=streetSunlight(length(world-cameraPosition)/surveyScale);
       vec3 body=mix(vec3(.014,.082,.11)*skyLight,vec3(.007,.014,.048),night)*(.55+.45*visible);
       float sun=pow(clamp(dot(reflect(ray,n),sunDir),0.,1.),710.)*visible;
       vec3 col=mix(body,mirror*(.86-.08*night),.18+.69*fresnel)+sunLight*sun*1.1;

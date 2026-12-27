@@ -10,7 +10,7 @@ const base = .146
 
 // Share the same cross section between the resting leaves and both sides of
 // the travelling sheet. Arc-length integration keeps the paper inextensible.
-function leaf(back: boolean) {
+function leaf(back: boolean,blank:T.Texture) {
   const geometry = new T.PlaneGeometry(W, H, cols, rows)
   const uv = geometry.getAttribute('uv')
   if (back) for (let i=0;i<uv.count;i++) uv.setX(i,1-uv.getX(i))
@@ -45,10 +45,9 @@ function leaf(back: boolean) {
     p.needsUpdate=true
     geometry.computeVertexNormals()
   }
-  function show(texture?:T.Texture) {
-    if(material.map===(texture || null)) return
-    material.map=material.emissiveMap=texture || null
-    material.needsUpdate=true
+  function show(texture:T.Texture=blank) {
+    if(material.map===texture)return
+    material.map=material.emissiveMap=texture
   }
   return { mesh, bend, show, material }
 }
@@ -80,7 +79,12 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
   const mark=block(-.23,.078,H*.5+.067,.067,.009,.35,ribbon)
   mark.rotation.y=-.12
   const piles=[-1,1].map(s=>block(s*(W/2+.034),.1,0,W-.075,1,H-.005,edges))
-  const left=leaf(true), right=leaf(false), front=leaf(false), back=leaf(true)
+  // Keep the same shader on both sides of the handoff between DOM text and
+  // curved paper. A white texel leaves the paper colour and emission intact.
+  const blank=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1)
+  blank.colorSpace=T.SRGBColorSpace
+  blank.needsUpdate=true
+  const left=leaf(true,blank), right=leaf(false,blank), front=leaf(false,blank), back=leaf(true,blank)
   const leaves=[left,right,front,back]
   book.add(...leaves.map(l=>l.mesh))
   // Hinge the entire left stack about the binding for a newly fetched book.
@@ -108,6 +112,9 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
       const map=new T.CanvasTexture(canvas)
       map.colorSpace=T.SRGBColorSpace
       map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
+      // Upload alongside prefetch, before the moving leaf switches from
+      // DOM text to its curved, textured face partway through the animation.
+      renderer.initTexture(map)
       cache.set(index,map)
     }).finally(()=>pending.delete(index))
     pending.set(index,job)
@@ -157,6 +164,7 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
   }
   return {
     book, prepare, shape, trim, movingPrint,
+    get turning(){return turn!==0},
     cover(map:T.Texture|null){
       frontCloth.map?.dispose()
       frontCloth.map=frontCloth.emissiveMap=map
@@ -193,6 +201,7 @@ export function makeBook(scene:T.Scene, renderer:T.WebGLRenderer, edition:Editio
       for (const tex of cache.values()) tex.dispose()
       cache.clear()
       paper.dispose()
+      blank.dispose()
       frontCloth.map?.dispose()
       frontCloth.dispose()
       book.removeFromParent()

@@ -3,7 +3,7 @@ import { inflateSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { createJiti } from 'jiti'
 import * as T from 'three'
-import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect } from '../app/components/inkroom/bay/conditions.ts'
+import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect, shadowResolution, shadowSizes } from '../app/components/inkroom/bay/conditions.ts'
 import { weatherAt, weatherCycle, rainHistory } from '../app/components/inkroom/bay/weather.ts'
 import { jacketStyle, publicShelf, shelfLayout } from '../app/components/inkroom/bay/catalogue.ts'
 
@@ -26,6 +26,19 @@ for (const [w,h,slots] of [[1280,720,12],[390,820,6],[844,390,12],[320,568,6]]) 
 
 assert.equal(conditions().autoWeather, false)
 assert.equal(conditions().windowDrops, true)
+assert.equal(conditions({shadowSize:1234}).shadowSize,0)
+assert.equal(conditions({shadowSize:17408}).shadowSize,0)
+assert.deepEqual(shadowSizes,Array.from({length:17},(_,k)=>k*1024))
+for(const shadowSize of shadowSizes){
+  const state=conditions({shadowSize})
+  assert.equal(conditions(JSON.parse(JSON.stringify(state))).shadowSize,shadowSize)
+  for(const level of [0,1,2]){
+    assert.equal(shadowResolution(shadowSize,level,true,16384),shadowSize||1024*2**level)
+    assert.equal(shadowResolution(shadowSize,level,false,16384),shadowSize||512*2**level)
+  }
+}
+assert.equal(shadowResolution(8192,2,true,4096),4096)
+assert.equal(shadowResolution(16384,1,true,8192),8192)
 const saved = conditions({ autoWeather: true, windowDrops: false, rain: true, pedestrians:false, aircraft:false, shoreWaves:false, steam:false })
 assert.ok(!saved.pedestrians && !saved.aircraft && !saved.shoreWaves && !saved.steam)
 assert.deepEqual(conditions(JSON.parse(JSON.stringify(saved))), saved)
@@ -163,11 +176,36 @@ const patch=catchments()
 assert.deepEqual(patch,catchments(),'Puddles must stay fixed between scene loads')
 const covered=patch.filter(v=>v>4).length/patch.length
 assert.ok(covered>.12 && covered<.42)
-const residue=rainHistory()
-assert.equal(residue(winter,.25,false,.25),0)
-assert.equal(residue(winter+5000,.9,false,.9),.68)
-assert.ok(residue(winter+6*3600000,0,false,0)>.3)
-assert.equal(residue(winter+19*3600000,0,false,0),0)
+for(const memory of [true,false]){
+  for(const {rate} of intensities){
+    const history=rainHistory(),front=weatherCycle()
+    front.set(conditions({rain:true,rainIntensity:rate}),winter)
+    const waterAt=seconds=>{
+      const t=winter+seconds*1000
+      const {rain,wet}=front.sample(t)
+      return history(t,rain,false,wet,memory)
+    }
+    const full=waterAt(0).water
+    front.set(conditions(),winter)
+    const end=waterAt(3.2).water
+    assert.ok(end<full && end>full-.02,'The sky clears faster than the water drains')
+    let previous=end
+    for(const seconds of [15,30,60,90,120,150,180,210,240]){
+      const current=waterAt(seconds).water
+      assert.ok(previous===0?current===0:current<previous,'No plateau after rain')
+      previous=current
+    }
+    assert.equal(previous,0)
+    assert.equal(waterAt(6*3600).damp>0,memory)
+    assert.equal(waterAt(19*3600).damp,0)
+  }
+}
+const clearing=weatherCycle()
+clearing.set(conditions({clearingRain:true}),winter)
+assert.equal(clearing.sample(winter).wet,.84)
+clearing.set(conditions({clearingRain:true,shadowSize:4096}),winter+60000)
+assert.ok(clearing.sample(winter+120000).wet<.5)
+assert.equal(clearing.sample(winter+240000).wet,0)
 console.log('PASS: InkRoom spill levels, wrapping, stable puddles and gradual drying.')
 // Trace every new ring back to the previous frame's actual streak buffer.
 // Straddle the seawall so a single run covers both hit planes and dry land.

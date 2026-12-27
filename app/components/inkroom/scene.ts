@@ -3,7 +3,7 @@ import { H, W, Z, makeBook } from './book'
 import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
-import { conditions, type Conditions } from './bay/conditions'
+import { conditions, shadowResolution, type Conditions } from './bay/conditions'
 import { furnishings, type Decor } from './decor'
 import { shelfDistance, shelfLayout, shelfOrigin, type ShelfEntry } from './bay/catalogue'
 import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
@@ -57,6 +57,9 @@ function buildRoom(source:SettingSource) {
 
 export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks, source:SettingSource) {
   const renderer=new T.WebGLRenderer({ canvas, antialias:true, logarithmicDepthBuffer:true, powerPreference:'low-power' })
+  const gl=renderer.getContext()
+  const shadowLimit=Math.min(16384,renderer.capabilities.maxTextureSize,
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
@@ -76,9 +79,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let book: ReturnType<typeof makeBook> | undefined
   let edition:Edition | undefined
   let page=0, w=1, h=1, single=false, quality=1
+  function applyShadows(room:ReturnType<typeof buildRoom>){
+    room.shadows(shadowResolution(weather.shadowSize,quality,room.id==='bay',shadowLimit))
+    renderer.shadowMap.needsUpdate=true
+  }
   let drawer:HTMLElement|undefined
   let readingWidth=1,readingHeight=1
   let framing=false
+  let readingExtentX=0
   let view:CameraView='room'
   let browsing=false
   let flight:ReturnType<typeof fly>|undefined
@@ -155,6 +163,8 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       const offset=new T.Vector3(w-readingWidth,0,h-readingHeight).multiplyScalar(.5*unitsPerPixel*scale)
       eye.add(offset);look.add(offset)
     }
+    // Fit both single-page stops in one shadow map throughout a lateral pan.
+    readingExtentX=Math.abs(eye.x-x*scale)+Math.abs(x*scale)
     if(env.id==='city' && view==='room') {
       eye.set(-2.08-narrow*1.13,2.14+narrow*.23,6.55+narrow*.85)
       look.set(-.79-narrow*1.34,.87-narrow*.15,-.7)
@@ -312,6 +322,17 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }else refresh(true)
   }
   function draw(){
+    // Cover the visible desktop even on wide screens and beside the notes
+    // drawer. Keep room for the raised sheet when a single page fills the view.
+    const halfHeight=camera.position.y*Math.tan(camera.fov*Math.PI/360)
+    const span=Math.max(env.id==='bay'?1.55:3,
+      Math.hypot((read===1?readingExtentX:Math.abs(camera.position.x))+halfHeight*camera.aspect,
+        Math.abs(camera.position.z-Z)+halfHeight)+.16)
+    if(env.focusShadows(read,span,Z))renderer.shadowMap.needsUpdate=true
+    if(book?.turning)env.turnShadows(renderRoom)
+    else renderRoom()
+  }
+  function renderRoom(){
     if(env.id==='bay') env.render(renderer,scene,camera,read)
     else renderer.render(scene,camera)
   }
@@ -338,14 +359,13 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     // Changing cloud cover affects intensity, not shadow-map geometry.
     if(env.id==='bay' && now-weatherStamp>=(reduced.matches || read===1?1000:66)){
       weatherStamp=now
-      if(env.weatherStep(Date.now())){
-        env.time(minutes)
-        if(reduced.matches || read===1)dirty=true
-      }
+      const change=env.weatherStep(Date.now())
+      if(change==='light')env.time(minutes)
+      if(change && (reduced.matches || read===1))dirty=true
     }
     const dt=Math.min(100,now-last)/1000
     if(browsing && env.id==='bay' && env.library.step(reduced.matches?1:dt))dirty=true
-    const resting=!motion && !duration && !drag
+    const resting=!motion && !duration && (!drag || !drag.ready || drag.drawn===drag.fraction)
     if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')) || now-last<1000/[24,36,60][quality]! - 1)) return
     const flying=flight?.update(dt)
     if(flight && reduced.matches && !dirty && !flying)return
@@ -357,7 +377,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       if(t===1) {duration=0;framing=false;show()}
     }
     if(motion) motion(now)
-    else if(drag?.ready) bend(drag.fraction,destination(drag.dir))
+    else if(drag?.ready && drag.drawn!==drag.fraction){
+      drag.drawn=drag.fraction
+      bend(drag.fraction,destination(drag.dir))
+    }
     env.move(reduced.matches ? 0 : elapsed,read,weather.steam)
     draw()
   }
@@ -385,6 +408,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       book=fresh;edition=next
       book.book.visible=true
       quality=level; env.quality(level)
+      applyShadows(env)
       page=index;book.set(spread(page))
       resize()
       lock(false)
@@ -400,6 +424,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       if(disposed) return false
       next=buildRoom(source)
       next.quality(quality)
+      applyShadows(next)
       const layers=[canvas,overlay]
       if(!reduced.matches) {
         await Promise.allSettled(layers.map(el=>el.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'}).finished))
@@ -438,17 +463,25 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   }
   function finish(index:number) {
     const pan=single && page%2!==index%2
+    // Moving across the same open spread only changes the camera. Keep
+    // both typeset leaves mounted and leave the paper and shadows alone.
+    if(book!.turning || spread(index)!==spread(page)){
+      book!.set(spread(index))
+      renderer.shadowMap.needsUpdate=true
+    }
     page=index
     cb.preview(null)
-    book!.set(spread(page))
     motion=null;drag=null;beginTurn=undefined;printTurn=undefined
     if(!pan && view==='read' && !duration){
       cb.changed(page,single)
       show()
-      renderer.shadowMap.needsUpdate=true
       dirty=true
-    } else refresh(!pan)
-    if(pan && duration) duration=270
+    } else refresh(!pan,pan)
+    if(pan && duration){
+      duration=270
+      // A physical turn can finish in this very frame, before the next pose.
+      show()
+    }
     lock(false)
     warm()
   }
@@ -478,7 +511,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       else bend(T.MathUtils.lerp(t,commit?1:0,ease(f)),index)
     }
   }
-  type Drag={ start:number; id:number; x:number; dir:number; fraction:number; width:number; ready:boolean; released?:boolean; edge:number }
+  type Drag={ start:number; id:number; x:number; dir:number; fraction:number; drawn?:number; width:number; ready:boolean; released?:boolean; edge:number }
   let drag:Drag|null=null
   async function flip(dir:number, pointer?:Drag) {
     if(!can(dir) || !book || duration) return
@@ -568,7 +601,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   resizeObserver.observe(canvas)
   env.move(0,0,weather.steam);resize();visibility()
   return {
-    setEdition,jump,flip,changeRoom,freeWorld,capture,
+    setEdition,jump,flip,changeRoom,freeWorld,capture,shadowLimit,
     takeBook,
     notes(element?:HTMLElement){
       drawer=element
@@ -636,7 +669,9 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       renderer.shadowMap.needsUpdate=dirty=true
     },
     conditions(value:Conditions) {
+      const resizeShadows=weather.shadowSize!==value.shadowSize
       weather={...value}
+      if(resizeShadows)applyShadows(env)
       dirty=true
       if(env.id!=='bay')return
       env.conditions(weather,reduced.matches || read===1)
