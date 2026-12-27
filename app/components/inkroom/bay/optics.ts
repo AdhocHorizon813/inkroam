@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { surveyGLSL, waterLevel } from './survey'
+import { surveyGLSL, unitsPerMetre, waterLevel } from './survey'
+import { rainRipples } from './rain-ripples'
 
 // The scene already resolves to a mipmapped linear HDR buffer. Meter a
 // centre-weighted grid on the GPU and retain only two single-pixel targets.
@@ -89,16 +90,17 @@ export const optics=`
     return mix(1.,clamp(sum/float(slices),.22,1.),.78);
   }
 
-  // Screen-space ray tracing on the two quay elevations. Missing rays
-  // keep the material's sky reflection, including off-screen buildings.
-  vec3 wetGround(vec3 base,vec3 p,vec3 n){
+  ${rainRipples}
+  // Trace only pooled water. Misses retain the district's sky probe.
+  vec3 wetGround(vec3 base,vec3 p,vec3 n,float pool){
     vec3 world=surveyPoint(eye+eyeAxes*p);
     float h=world.y-(${waterLevel});
     if(h<.59 || h>.77 || (eyeAxes*n).y<.93 || -p.z>1700.)return base;
-    vec2 q=world.xz*13.;
-    float pool=.5+.25*sin(q.x+.65*cos(q.y))+.25*cos(q.y*.67+sin(q.x*.57));
-    float strength=wetness*mix(.22,1.,smoothstep(.48,.79,pool));
-    vec3 up=vec3(0.,1.,0.)*eyeAxes;
+    vec3 view=eyeAxes*normalize(-p);
+    float pixel=-2.*p.z*invProjection[1][1]/(pixels.y*${unitsPerMetre});
+    vec3 waves=rainWaves(world.xz,glass.z,1.,pixel/sqrt(max(.05,view.y)));
+    vec2 slope=.085*waves.xy;
+    vec3 up=normalize(vec3(slope.x,1.,slope.y))*eyeAxes;
     vec3 dir=reflect(normalize(p),up);
     float stepSize=max(.22,-p.z*.013),dist=stepSize;
     for(int i=0;i<26;i++){
@@ -118,13 +120,14 @@ export const optics=`
         }
         vec2 edge=min(uv,1.-uv);
         float fade=smoothstep(.0,.07,min(edge.x,edge.y));
-        vec3 bounce=textureLod(image,uv,1.7-1.32*pool).rgb;
-        return mix(base,bounce,fade*strength*(.21+.58*pow(1.-abs(dot(dir,up)),3.)));
+        vec3 bounce=textureLod(image,uv,1.8-1.48*pool+.52*glass.y).rgb;
+        base=mix(base,bounce,fade*pool*(.22+.62*pow(1.-abs(dot(dir,up)),3.)));
+        break;
       }
       stepSize*=1.21;
       dist+=stepSize;
     }
-    return base;
+    return mix(base,rainLight(base,waves,view.xz,night),pool);
   }
   vec3 aperture(vec3 base,float distanceZ){
     float focal=focusDistance>0.?focusDistance:max(.1,-positionAt(vec2(.5)).z);

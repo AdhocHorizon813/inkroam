@@ -4,6 +4,7 @@ import type { Edition } from './pages'
 import { printSpread, turnPrint } from './print'
 import { room } from './room'
 import { conditions, type Conditions } from './bay/conditions'
+import { furnishings, type Decor } from './decor'
 import { shelfDistance, shelfLayout, shelfOrigin, type ShelfEntry } from './bay/catalogue'
 import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
 import type { fly } from './bay/flight'
@@ -69,6 +70,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let minutes=990
   let worldDay=''
   let weather=conditions()
+  let decor=furnishings()
   let weatherStamp=-Infinity
   scene.add(env.group)
   let book: ReturnType<typeof makeBook> | undefined
@@ -140,11 +142,11 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     const x=single?(page%2?1:-1)*W/2:0
     // Frame the visible page beside the drawer without reallocating the
     // WebGL buffer or stretching the typeset overlay on every frame.
-    const marginY=Math.max(.53,1-128/readingHeight)
+    const marginY=Math.max(.53,1-(drawer ? 38 : 128)/readingHeight)
     const unitsPerPixel=Math.max(H/(readingHeight*marginY),(single?W:W*2)/(readingWidth*.946))
     const distance=unitsPerPixel*h/(2*k)
     const eye=view==='read'?new T.Vector3(x*scale,(.17+distance)*scale,Z)
-      :view==='desk'?new T.Vector3(0,2.72,2.85).multiplyScalar(Math.max(1,1.22/ratio))
+      :view==='desk'?new T.Vector3(0,3.54,3.42).multiplyScalar(Math.max(1,1.72/ratio))
       :new T.Vector3(-.1,2.28,5.18+Math.max(0,1.1-ratio)*2.85)
     const look=view==='read'?new T.Vector3(x*scale,.15*scale,Z)
       :view==='desk'?new T.Vector3(0,.12,.39)
@@ -407,6 +409,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
         next.conditions(weather)
         if(worldDay)next.calendar(worldDay,minutes)
       }
+      next.decorate(decor)
       next.time(minutes)
       next.move(reduced.matches?0:elapsed,read,weather.steam)
       const previous=env
@@ -626,6 +629,11 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       recenter()
       if(instant) yaw=pitch=0
       view=v;refresh(instant)
+    },
+    decorate(value:Decor){
+      decor=value
+      env.decorate(value)
+      renderer.shadowMap.needsUpdate=dirty=true
     },
     conditions(value:Conditions) {
       weather={...value}

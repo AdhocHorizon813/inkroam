@@ -253,7 +253,7 @@ function hillsideLights(group:T.Group,state:BayWeather,{points,lamps}:ReturnType
         }
         vec3 delta=position-surveyPoint(cameraPosition);
         float pass=mountainAir(normalize(delta),length(delta),vec3(0.),.5,true).a;
-        pass*=exp(-climate.y*length(delta)*.008);
+        pass*=exp(-climate.y*length(delta));
         float footprint=screen*projectionMatrix[1][1]*.5*lamp.x*surveyScale/gl_Position.w;
         gl_PointSize=clamp(footprint*3.8,4.,22.);
         vec3 tint=mix(vec3(1.,.39,.12),vec3(1.,.86,.68),lamp.y*lamp.y);

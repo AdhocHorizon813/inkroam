@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { random } from '../landscape'
-import { shoreline, waterLevel } from './survey'
+import { shoreline, surveyScale, waterLevel } from './survey'
 
 export function calendar(day:string,minutes:number){
   const month=Number(day.slice(5,7)),date=Number(day.slice(8,10))
@@ -34,18 +34,18 @@ export function festivities(parent:T.Group){
     geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3))
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexColors:true,
-      uniforms:{power:{value:0},scale:{value:size}},
+      uniforms:{power:{value:0},scale:{value:size},fog:{value:0}},
       vertexShader:`
         #include <common>
         #include <logdepthbuf_pars_vertex>
         varying vec3 tint;
-        uniform float power,scale;
+        uniform float power,scale,fog;
         void main(){
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
           #include <logdepthbuf_vertex>
           float d=scale*projectionMatrix[1][1]/max(gl_Position.w,1.);
           gl_PointSize=clamp(2.+d,2.,22.);
-          tint=color*power*min(1.,d);
+          tint=color*power*min(1.,d)*exp(-fog*length((modelViewMatrix*vec4(position,1.)).xyz)/${surveyScale.toFixed(1)});
         }`,
       fragmentShader:`
         #include <logdepthbuf_pars_fragment>
@@ -71,10 +71,12 @@ export function festivities(parent:T.Group){
   const palette=[new T.Color(1,.34,.08),new T.Color(.17,.71,1),new T.Color(1,.08,.28),new T.Color(1,.8,.39)]
   return (seconds:number,night:number,fog:number,lights:boolean,show:boolean)=>{
     strings.visible=lights && night>.05
-    strings.material.uniforms.power!.value=night*(1-.85*fog)*1.65
+    strings.material.uniforms.power!.value=night*1.65
+    strings.material.uniforms.fog!.value=fog
     shells.visible=show && seconds>0 && night>.4
     if(!shells.visible)return
-    shells.material.uniforms.power!.value=night*(1-.85*fog)*2.2
+    shells.material.uniforms.power!.value=night*2.2
+    shells.material.uniforms.fog!.value=fog
     const pos=shells.geometry.getAttribute('position'),rgb=shells.geometry.getAttribute('color')
     let index=0
     for(let s=0;s<3;s++){

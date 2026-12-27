@@ -4,6 +4,14 @@ export const weatherLabels={
   air:'大气效果',linked:'环境光照联动',
 }
 export type Effect=keyof typeof weatherLabels
+export const intensities=[
+  {label:'微小',rate:.05},{label:'小',rate:.15},{label:'中',rate:.34},
+  {label:'大',rate:.56},{label:'暴',rate:.78},{label:'大暴',rate:1},
+] as const
+export const visibilities=[50,75,100,150,200,250,300,400,500,600,750,1000,1250,1500,2000,2500,3000,3750,5000,6500,8000,10000] as const
+function intensity(value:unknown){
+  return intensities.find(level=>level.rate===value)?.rate??intensities[2].rate
+}
 export const precisionLabels={
   cloudPrecision:'天空体积云',
   mountainPrecision:'山体云雾',
@@ -18,7 +26,11 @@ export const performanceLabels={
   softShadows:'软阴影',gtao:'GTAO 环境遮蔽',reflections:'湿地倒影',exposure:'自动曝光',dof:'摄影景深',
   seasons:'四季植被',festivals:'节日灯饰',fireworks:'跨年烟花',weatherMemory:'天气记忆',
 }
-export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWeather',boolean> & Record<PrecisionKey,Precision>
+export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWeather',boolean> & Record<PrecisionKey,Precision> & {
+  rainIntensity:typeof intensities[number]['rate']
+  snowIntensity:typeof intensities[number]['rate']
+  visibility:typeof visibilities[number]
+}
 function precision(value:unknown){
   return precisions.find(p=>p===value)??100
 }
@@ -36,6 +48,9 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
     weatherMemory:saved?.weatherMemory!==false,
     windowDrops:saved?.windowDrops!==false,
     autoWeather:saved?.autoWeather===true,
+    rainIntensity:intensity(saved?.rainIntensity),
+    snowIntensity:intensity(saved?.snowIntensity),
+    visibility:visibilities.find(m=>m===saved?.visibility)??3750,
     cloudPrecision:precision(saved?.cloudPrecision),
     // Older profiles had one precision for both volume passes.
     mountainPrecision:precision(saved?.mountainPrecision===undefined ? saved?.cloudPrecision : saved.mountainPrecision),

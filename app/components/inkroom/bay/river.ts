@@ -3,12 +3,14 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { shadowVertex, castCoordinates, shadowFragment, receiveSun } from './shadows'
 
 import { fleet } from './vessels'
-import { bankZ, surveyGLSL, nearZ, waterLevel } from './survey'
+import { bankZ, surveyGLSL, surveyMetres, nearZ, waterLevel } from './survey'
+import { rainRipples } from './rain-ripples'
 
 const water={
   name:'Estuary',
   uniforms:{
     textureMatrix:{value:null},color:{value:null},tDiffuse:{value:null},
+    rainHits:{value:null},lastImpact:{value:-10},
     climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},shoreWaves:{value:true},
     seconds:{value:0},night:{value:1},sunDir:{value:new T.Vector3()},detail:{value:1},
     sunLight:{value:new T.Color()},skyLight:{value:new T.Color()},horizon:{value:new T.Color()},
@@ -30,6 +32,7 @@ const water={
   fragmentShader:`
     ${shadowFragment}
     ${surveyGLSL}
+    ${rainRipples}
     uniform vec4 wakes[FLEET_SIZE];
     uniform float wakePower[FLEET_SIZE];
     varying vec4 reflected;
@@ -70,13 +73,12 @@ const water={
       vec2 chop=slope(p+swell*.095,vec2(.62,.78),1.27,2.4)+slope(p,vec2(-.94,.34),.69,2.91);
       vec2 micro=slope(p+chop*.05,vec2(.95,-.3),.31,3.13)+slope(p,vec2(.88,.47),.184,-4.);
       vec2 wave=swell*.58+chop*.48+micro*.36;
-      if(rainfall>0.){
-        vec2 cell=p*3.7;
-        float age=fract(seconds*2.1+fract(dot(floor(cell),vec2(.419,.713))));
-        vec2 delta=fract(cell)-.5;
-        float rim=length(delta)-age*.47;
-        wave+=delta*exp(-abs(rim)*38.)*(1.-age)*9.*rainfall*(1.-smoothstep(.13,.6,fwidth(cell.x)));
-      }
+      // Geometric mean of the projected pixel axes in metres. Blend
+      // unresolved impacts into short, wind-driven surface roughness.
+      vec2 dx=dFdx(p),dy=dFdy(p);
+      float footprint=sqrt(abs(dx.x*dy.y-dx.y*dy.x))*${surveyMetres.toFixed(1)};
+      vec3 drops=rainWaves(p,seconds,-1.,footprint);
+      wave+=drops.xy*2.55+rainfall*smoothstep(.045,.21,footprint)*(.54*micro+.23*chop);
       float foam=0.;
       float pixel=length(fwidth(p));
       if(shoreWaves && pixel<.18 && (p.y<-119. || p.y>-17.)){
@@ -132,7 +134,8 @@ const water={
       col+=night*vec3(.005,.006,.017)*(.85+.27*wave.y);
       col+=mix(vec3(.32,.46,.5)*skyLight,vec3(.027,.046,.069),night)*foam;
       col=mix(col,mirror,.19*climate.z*linked*(1.-rainfall));
-      gl_FragColor=vec4(bayFog(col,length(p-surveyPoint(cameraPosition).xz),night,climate.y),1.);
+      col=rainLight(col,drops,-ray.xz,night);
+      gl_FragColor=vec4(bayFog(col,length(world-cameraPosition)/surveyScale,night,climate.y),1.);
       #include <colorspace_fragment>
     }`,
 }

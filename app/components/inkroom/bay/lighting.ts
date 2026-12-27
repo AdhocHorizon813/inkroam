@@ -1,13 +1,15 @@
 import * as T from 'three'
 import { floorY } from './survey'
 import { rainGlass } from './rain-glass'
+import type { fallingRain } from './rainfall'
 import { exposureMeter, optics } from './optics'
 import type { Conditions } from './conditions'
 
 // Resolve scene-linear light once, before the reading layer and controls.
 // Reconstruct view-space distances so contact shadows stay attached as the
 // camera moves from the entrance to the desk.
-export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T.Vector4){
+export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T.Vector4,
+  impacts:ReturnType<typeof fallingRain>['uniforms']){
   const frame=new T.WebGLRenderTarget(1,1,{
     type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1),
     minFilter:T.LinearMipmapLinearFilter,generateMipmaps:true,
@@ -16,6 +18,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
   const meter=exposureMeter(frame.texture)
   let reflections=true
   const uniforms={
+    ...impacts,
     wetness:{value:0},meter:{value:null as T.Texture|null},focusDistance:{value:0},
     gtao:{value:false},exposure:{value:true},dof:{value:false},
     image:{value:frame.texture},depth:{value:frame.depthTexture},
@@ -81,14 +84,16 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
       }
       void main(){
         vec3 p=positionAt(st);
-        vec3 raw=textureLod(image,st,0.).rgb;
+        vec4 sceneColor=textureLod(image,st,0.);
+        vec3 raw=sceneColor.rgb;
         vec3 col=raw;
         if(glass.x>.001 && eye.z> -6.27)col=wetPane(col,st,p);
         if(post){
           if(dof)col=aperture(col,-p.z);
-          if(-p.z<1700. && (contactShadows || gtao || wetness>.01)){
+          float pool=wetness>.01?clamp(1.-sceneColor.a,0.,1.):0.;
+          if(-p.z<1700. && ((contactShadows && -p.z<154.) || gtao || pool>.01)){
             vec3 n=surfaceNormal(p);
-            if(wetness>.01)col=wetGround(col,p,n);
+            if(pool>.01)col=wetGround(col,p,n,pool);
             if(contactShadows && p.z> -154.)col*=contact(p,n);
             if(gtao && dot(n,n)>.5)col*=ambient(p,n);
           }

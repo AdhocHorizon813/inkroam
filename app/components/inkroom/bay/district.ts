@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { BayWeather } from './valley-clouds'
 import { glazingGLSL, roofMap } from './glazing'
 import { hinterland } from './highlands'
+import { puddleMap } from './puddles'
 import { surveyGLSL, bankZ, waterLevel } from './survey'
 import { shadowFragment, shadowVertex, castCoordinates, receiveSun } from './shadows'
 
@@ -62,7 +63,7 @@ function chamferedBox(){
   return new T.ExtrudeGeometry(points,{depth:1,bevelEnabled:false}).translate(0,0,-.5)
 }
 
-export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCapture:T.Texture){
+export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>},skyCapture:T.Texture){
   const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
   const mountain=hinterland(group,state)
   const records=new Int16Array(model)
@@ -72,9 +73,11 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
     counts[k]=counts[k]!+1
   }
   const pools=streetLighting(records)
+  const retention=puddleMap()
   const roofs=roofMap(records,palette)
   const material=new T.ShaderMaterial({
-    uniforms:{climate,airDepth,linked,seconds,leaves:state.leaves,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
+    uniforms:{climate,airDepth,linked,seconds,leaves:state.leaves,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools},
+      retention:{value:retention},puddleReflections:state.puddleReflections},
     vertexShader:`
       ${shadowVertex}
       ${surveyGLSL}
@@ -115,7 +118,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
       flat varying vec2 fixture;
       uniform float night,seconds,airDepth,linked;
       uniform vec4 climate;
-      uniform sampler2D pools;
+      uniform sampler2D pools,retention;
+      uniform bool puddleReflections;
       uniform vec3 solar;
       uniform float emission[${emission.length}];
       uniform vec3 horizon,sunDir,sunLight,skyLight,leaves;
@@ -129,7 +133,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
         float sun=clamp(dot(normalDir,sunDir),0.,1.)*sunlight();
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
-        float h=clamp((world.y-(${waterLevel}))*.15,0.,1.);
+        float elevation=world.y-(${waterLevel});
+        float h=clamp(elevation*.15,0.,1.);
         float distanceToEye=length(surveyPoint(cameraPosition)-world);
         float haze=smoothstep(119.,355.,distanceToEye);
         vec3 sky=mix(mix(horizon,skyLight*vec3(.12,.43,.91),.76),vec3(.029,.044,.122),night);
@@ -186,6 +191,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
           if(id==12)lamp=mix(vec3(1.,.56,.22),vec3(.84,.88,1.),.5+.5*sin(world.x*.18));
           color=mix(diffuse,lamp*light,gate);
         }
+        float puddle=0.,groove=0.,rim=0.;
         if((id==17 || id==18 || id==19) && normalDir.y>.6){
           if(id==17 && distanceToEye<35.){
             // Staggered granite paving, with filtered joints at grazing angles.
@@ -197,20 +203,51 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
             float seam=max(joint.x,joint.y);
             float clear=1.-smoothstep(.12,.85,max(px.x,px.y));
             color*=1.+(.08*(grain-.5)-.26*seam)*clear;
+            groove=(3.6*seam+3.*(.5-grain))*clear;
           }
           vec2 uv=vec2(.5)+vec2(world.x,${bankZ}.-world.z)/512.;
           float pool=texture2D(pools,uv).r;
           color+=smoothstep(.05,.6,night)*vec3(.19,.114,.054)*pool;
+          // Only the horizontal granite and asphalt of the two banks hold
+          // water. Sample in survey coordinates (one unit = ten metres).
+          if(puddleReflections && detail>.5 && climate.z>.01 && id!=19 &&
+             normalDir.y>.995 && elevation>.59 && elevation<.77 && distanceToEye<71.){
+            vec2 plan=world.xz*.25;
+            if(id==18)plan=plan*vec2(.84,1.31)+.37;
+            float capacity=texture2D(retention,plan).r*255.;
+            // Break up the shoreline at centimetre scales. The fine octave
+            // can erode a pool's edge but cannot flood a local high point.
+            float rough=texture2D(retention,plan.yx*7.63).r;
+            float dry=1.-climate.z;
+            float depth=capacity+groove*smoothstep(0.,6.,capacity)-(1.8+72.*dry*dry)-min(4.,rough*32.);
+            float edge=clamp(fwidth(depth)*.48,.38,3.);
+            float fade=smoothstep(.04,.4,climate.z)*(1.-smoothstep(42.,71.,distanceToEye));
+            puddle=smoothstep(-edge,1.85+edge,depth)*smoothstep(0.,2.,capacity)*fade;
+            rim=smoothstep(-4.,.2,depth)*smoothstep(.5,4.,capacity)*fade*(1.-puddle);
+          }
         }
         float upward=smoothstep(.55,.95,normalDir.y);
         if(light==0.){
-          color=mix(color,color*.58+sky*(.07+.26*glass),upward*climate.z*linked);
+          float damp=upward*climate.z*linked;
+          if((id==17 || id==18) && detail>.5 && puddleReflections){
+            // Porous damp substrate, saturated rim and smooth water layer.
+            color=mix(color,color*.61+sky*(.018+.075*glass),damp);
+            color*=1.-.22*rim;
+            if(puddle>0.){
+              vec2 uv=.5-.5*v.xz/(1.+abs(v.y));
+              vec3 reflectedSky=textureLod(skyCapture,uv,0.).rgb;
+              float fresnel=.075+.72*pow(1.-abs(v.y),4.);
+              color=mix(color,mix(.67*color,reflectedSky,fresnel),puddle);
+            }
+          }else color=mix(color,color*.58+sky*(.07+.26*glass),damp);
           color=mix(color,vec3(.78,.86,.95)*skyLight*(.86-.73*night)+sunLight*sun*.33,
             climate.w*upward*(id==18 ? .32 : .88));
         }
         color=mix(color,sky,airDepth*(.003+haze*haze*.245));
         color=bayFog(color,distanceToEye,night,climate.y);
-        gl_FragColor=vec4(color,1.);
+        // Carry coverage through the opaque HDR pass. The final resolve
+        // uses exactly this footprint, even along MSAA material boundaries.
+        gl_FragColor=vec4(color,1.-puddle);
         #include <colorspace_fragment>
       }`,
   })
@@ -306,6 +343,6 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
   surface.setAttribute('stripSeed',new T.BufferAttribute(seeds,1))
   surface.setIndex(faces)
   surface.computeVertexNormals()
-  place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose()}
+  place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose();retention.dispose()}
   return mountain
 }

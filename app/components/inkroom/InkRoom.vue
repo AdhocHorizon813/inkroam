@@ -6,6 +6,7 @@ import RoomShelf from './RoomShelf.vue'
 import RoomViews from './RoomViews.vue'
 import type { Pose } from './bay/viewpoints'
 import RoomNotes from './RoomNotes.vue'
+import { finishes, furnishings } from './decor'
 import { bookmark, remember } from './progress'
 import type { RoomDocument } from './document'
 import GlassRange from '../GlassRange.vue'
@@ -14,7 +15,7 @@ import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { rates, useRoomClock } from './clock'
 import { loadSetting, settings, type Setting } from './settings'
-import { weatherLabels, conditions, toggleEffect, precisions, precisionLabels, performanceLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
+import { weatherLabels, conditions, toggleEffect, intensities, visibilities, precisions, precisionLabels, performanceLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
 import { ambienceLabels, startAmbience, type Ambience } from './ambience'
 import { weatherAt } from './bay/weather'
 import './inkroom.css'
@@ -30,11 +31,12 @@ const shell = ref<HTMLElement>()
 const view = ref<CameraView>('room')
 const writing=ref(false)
 const notebook=ref<InstanceType<typeof RoomNotes>>()
+const focusLabel=ref('')
 watch(writing,open=>scene?.notes(open?notebook.value?.drawer:undefined),{flush:'post'})
 const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
 const player = inject(musicPlayerKey, null)
-const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|'views'|null>(null)
-const inSettings=computed(()=>panel.value==='more'||panel.value==='environment'||panel.value==='performance'||panel.value==='views')
+const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|'views'|'decor'|null>(null)
+const inSettings=computed(()=>['more','environment','performance','views','decor'].includes(panel.value||''))
 const currentPose=ref<Pose>()
 const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
 const page = ref(0), single = ref(false), size = ref(21)
@@ -69,6 +71,24 @@ if(!props.privateNote && history.state?.inkRoomDesk)start=bookmark(props.path)?.
 let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
+const intensityKey=computed(()=>weather.rain?'rainIntensity':'snowIntensity')
+const visibilityIndex=computed({
+  get:()=>visibilities.indexOf(weather.visibility),
+  set:(index:number)=>{
+    weather.visibility=visibilities[index]??weather.visibility
+    applyWeather()
+  },
+})
+const visibilityText=computed(()=>weather.visibility<1000?weather.visibility+' 米':weather.visibility/1000+' 公里')
+const decor=reactive(furnishings())
+const decorError=ref(false)
+watch(decor,()=>{
+  scene?.decorate({...decor})
+  try{
+    localStorage.setItem('inkroom-decor',JSON.stringify(decor))
+    decorError.value=false
+  }catch{decorError.value=true}
+})
 const currentWeather=ref(weatherAt(Date.now()).label)
 const weatherControls=computed(()=> (Object.keys(weatherLabels) as Effect[]).filter(key=>
   !weather.autoWeather || key==='blue' || key==='air' || key==='linked'))
@@ -92,6 +112,7 @@ function store() {
   try { localStorage.setItem('inkroom-v1',JSON.stringify({ ...clock.snapshot(), weather, setting:setting.value, level:level.value, view:view.value, size:size.value, sound:sound.value, looking:looking.value, svgBackground:svgBackground.value })) } catch {}
 }
 function load() {
+  try{Object.assign(decor,furnishings(JSON.parse(localStorage.getItem('inkroom-decor')||'{}')))}catch{}
   try {
     const s = JSON.parse(localStorage.getItem('inkroom-v1') || '{}')
     clock.restore(s)
@@ -510,6 +531,7 @@ onMounted(async()=>{
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
     scene.conditions(weather)
+    scene.decorate({...decor})
     scene.time(clock.snapshot().minutes,clock.day.value)
     scene.lookAround(looking.value)
     scene.camera(view.value,true)
@@ -538,6 +560,7 @@ onBeforeUnmount(()=>{
       <div ref="overlay" class="ir-overlay" @click="interact" />
       <RoomNotes v-if="ready && overlay && edition" ref="notebook" :key="path" :path="path" :private-note="privateNote"
         :open="writing" :overlay="overlay" :edition="edition" :first="first" :last="last"
+        :reading="view==='read' && !browsing && !flying && !closing" @status="focusLabel=$event"
         @close="writing=false" @turn="turn" @jump="jump($event)" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
       <dialog ref="detail" class="ir-detail" aria-label="放大查看" @close="magnified?.replaceChildren()" @click.self="detail?.close()">
@@ -642,7 +665,23 @@ onBeforeUnmount(()=>{
                 <button role="switch" :aria-label="weatherLabels[key]" :aria-checked="weather[key]" @click="toggleWeather(key)"><span /></button>
               </div>
             </div>
-            <small v-if="!weather.autoWeather">雨、雪和两种初晴只能选一种。雾可叠加。</small>
+            <template v-if="!weather.autoWeather">
+              <div v-if="weather.rain || weather.snow" class="ir-amount" role="group" :aria-label="weather.rain?'降雨强度':'降雪强度'">
+                <span>{{ weather.rain?'降雨强度':'降雪强度' }}</span>
+                <div class="ir-options">
+                  <button v-for="option in intensities" :key="option.label" :aria-pressed="weather[intensityKey]===option.rate"
+                    @click="weather[intensityKey]=option.rate; applyWeather()">{{ option.label }}</button>
+                </div>
+              </div>
+              <div v-if="weather.fog" class="ir-visibility">
+                <label for="ir-visibility">雾中能见度 <output for="ir-visibility">{{ visibilityText }}</output></label>
+                <GlassRange>
+                  <input id="ir-visibility" v-model.number="visibilityIndex" type="range" min="0" :max="visibilities.length-1" step="1"
+                    aria-label="雾中能见度" :aria-valuetext="visibilityText" :style="{ '--ir-fill': visibilityIndex/(visibilities.length-1)*100+'%' }">
+                </GlassRange>
+              </div>
+              <small>雨、雪和两种初晴只能选一种。雾可叠加。</small>
+            </template>
             <small v-if="weather.blue">蓝调时刻已锁定暮色，关闭后恢复时钟光照。</small>
             <small v-if="!weather.linked">灯光按时刻变化，忽略天气对亮度的影响。</small>
           </template>
@@ -654,6 +693,24 @@ onBeforeUnmount(()=>{
           </div>
           <small role="status">{{ soundError?'无法播放环境音，请检查网络或浏览器音频权限。':'环境音可以混合播放，退出书房后停止。' }}</small>
         </section>
+        <section v-else-if="panel==='decor'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="书房布置">
+          <div class="ir-options">
+            <button @click="openPanel('more')">‹ 阅读设置</button>
+            <span>书房布置</span>
+          </div>
+          <div v-for="(choices,key) in finishes" :key="key" class="ir-options ir-precision" role="group" :aria-label="choices[0]">
+            <span>{{ choices[0] }}</span>
+            <button v-for="(label,i) in choices.slice(1)" :key="label" :aria-pressed="decor[key]===i" @click="decor[key]=i">{{ label }}</button>
+          </div>
+          <div class="ir-weather">
+            <div v-for="(label,key) in {clock:'机械钟',sticky:'便签'}" :key="key" class="ir-options ir-setting">
+              <span>{{ label }}</span>
+              <button role="switch" :aria-label="label" :aria-checked="decor[key]" @click="decor[key]=!decor[key]"><span /></button>
+            </div>
+          </div>
+          <textarea v-if="decor.sticky" v-model="decor.memo" class="ir-memo" :disabled="privateNote" aria-label="桌面便签" rows="2" maxlength="48" placeholder="写下今天的想法…" />
+          <small>{{ decorError?'本地保存失败':privateNote?'加密笔记中不可编辑共用便签。':'布置和便签保存在本机，所有书房共用。' }}</small>
+        </section>
         <section v-else-if="panel==='more'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
           <div class="ir-options ir-settings" role="group" aria-label="场景">
             <span>场景</span>
@@ -661,6 +718,9 @@ onBeforeUnmount(()=>{
               :aria-busy="requested===item.id" :disabled="busy" @click="chooseSetting(item.id)">{{ item.name }}</button>
           </div>
           <small v-if="sceneError" role="status">场景加载失败，请重新选择。</small>
+          <div class="ir-options ir-setting">
+            <button class="ir-environment-link" @click="openPanel('decor')">书房布置<b aria-hidden="true">›</b></button>
+          </div>
           <div class="ir-options ir-setting">
             <span>有限环视</span>
             <button role="switch" aria-label="有限环视" :aria-checked="looking" :disabled="busy || flying || !!requested" @click="toggleLook"><span /></button>
@@ -733,7 +793,7 @@ onBeforeUnmount(()=>{
         <button v-for="entry in views" :key="entry.id" :disabled="busy" :aria-pressed="view===entry.id" @click="changeView(entry.id)">{{ entry.text }}</button>
         <button v-if="setting==='bay'" class="ir-browse" :disabled="busy || !!requested" @click="browse(true)">书架</button>
         <Transition name="ir-write">
-          <button v-if="view==='read'" class="ir-write" :disabled="busy" :aria-expanded="writing" @click="openPanel(null);writing=true">随记</button>
+          <button v-if="view==='read'" class="ir-write" aria-label="随记" :disabled="busy" :aria-expanded="writing" @click="openPanel(null);writing=true">随记<span v-if="focusLabel" class="ir-counter">{{ focusLabel }}</span></button>
         </Transition>
       </div>
     </div>

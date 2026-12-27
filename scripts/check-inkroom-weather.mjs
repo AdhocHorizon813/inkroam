@@ -3,8 +3,8 @@ import { inflateSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { createJiti } from 'jiti'
 import * as T from 'three'
-import { conditions, precisionLabels, precisions, toggleEffect } from '../app/components/inkroom/bay/conditions.ts'
-import { weatherAt, weatherCycle } from '../app/components/inkroom/bay/weather.ts'
+import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect } from '../app/components/inkroom/bay/conditions.ts'
+import { weatherAt, weatherCycle, rainHistory } from '../app/components/inkroom/bay/weather.ts'
 import { jacketStyle, publicShelf, shelfLayout } from '../app/components/inkroom/bay/catalogue.ts'
 
 const entries = [
@@ -52,15 +52,33 @@ for (const label of ['晴天', '雾天', '阵雨', '飘雪', '雨后初晴', '�
 const cycle = weatherCycle()
 cycle.set(conditions(), 0)
 cycle.set(conditions({ rain: true }), 1000)
-assert.equal(cycle.sample(2600).rain, .5)
+assert.equal(cycle.sample(2600).rain, conditions().rainIntensity/2)
 cycle.set(conditions({ rain: true, windowDrops: false }), 2600)
-assert.equal(cycle.sample(4200).rain, 1)
+assert.equal(cycle.sample(4200).rain, conditions().rainIntensity)
 assert.equal(cycle.active, false)
 cycle.set(saved, winter)
 assert.deepEqual(cycle.sample(winter + 3200), weatherAt(winter + 3200).frame)
 cycle.set({ ...saved, autoWeather: false }, winter + 4000)
-assert.equal(cycle.sample(winter + 7200).rain, 1)
+assert.equal(cycle.sample(winter + 7200).rain, saved.rainIntensity)
 assert.equal(cycle.active, false)
+
+assert.deepEqual(intensities.map(i=>i.label),['微小','小','中','大','暴','大暴'])
+assert.deepEqual(conditions({rainIntensity:-1,snowIntensity:3,visibility:0}),conditions())
+for(const kind of ['rain','snow']){
+  let lastRate=0
+  for(const {rate} of intensities){
+    const manual=conditions({[kind]:true,[kind+'Intensity']:rate,fog:true,visibility:500})
+    assert.deepEqual(conditions(JSON.parse(JSON.stringify(manual))),manual)
+    cycle.set(manual,0,true)
+    assert.equal(cycle.sample(0)[kind],rate)
+    assert.ok(rate>lastRate)
+    lastRate=rate
+  }
+}
+for(const visibility of visibilities){
+  cycle.set(conditions({fog:true,visibility}),0)
+  assert.ok(Math.abs(Math.exp(-cycle.sample(3200).fog*visibility/10)-.05)<.001)
+}
 
 assert.deepEqual(precisions, [25, 50, 75, 100])
 assert.equal(conditions({ cloudPrecision: 25 }).contactShadows, true)
@@ -124,6 +142,89 @@ for (const id of [40, 41, 42]) assert.ok(materials.has(id), 'Missing glass mater
 // Exercise the baked road widths, the graded mountain and the moving meshes
 // together. A changed Blender export must not silently remove a carriageway.
 const loader = createJiti(import.meta.url)
+const { retention, catchments } = await loader.import('../app/components/inkroom/bay/puddles.ts')
+// A low outlet between the basin and the drain sets the spill level.
+const basin = new Uint8Array(49).fill(18)
+basin[0]=0
+basin[8]=4
+basin[16]=10
+basin[24]=3
+basin[25]=7
+const water=retention(basin,7,[0])
+assert.equal(water[24],7)
+assert.equal(water[25],3)
+assert.equal(water[16],0)
+assert.equal(water[0],0)
+assert.ok(retention(basin,7,[0,24]).every(n=>n===0))
+const seam=new Uint8Array(25).fill(23)
+seam[0]=0;seam[24]=6
+assert.equal(retention(seam,5,[0])[24],0,'Drain across a corner of the repeating relief')
+const patch=catchments()
+assert.deepEqual(patch,catchments(),'Puddles must stay fixed between scene loads')
+const covered=patch.filter(v=>v>4).length/patch.length
+assert.ok(covered>.12 && covered<.42)
+const residue=rainHistory()
+assert.equal(residue(winter,.25,false,.25),0)
+assert.equal(residue(winter+5000,.9,false,.9),.68)
+assert.ok(residue(winter+6*3600000,0,false,0)>.3)
+assert.equal(residue(winter+19*3600000,0,false,0),0)
+console.log('PASS: InkRoom spill levels, wrapping, stable puddles and gradual drying.')
+// Trace every new ring back to the previous frame's actual streak buffer.
+// Straddle the seawall so a single run covers both hit planes and dry land.
+const { rainField, rainSurface } = await loader.import('../app/components/inkroom/bay/rainfall.ts')
+const { puddleMap } = await loader.import('../app/components/inkroom/bay/puddles.ts')
+puddleMap().dispose()
+const rainTest=rainField()
+const airborne=new Map()
+let riverHits=0,poolHits=0,afterStop=0
+for(let frame=0;frame<=50;frame++){
+  const now=frame/20,prev=(frame-1)/20
+  const count=rainTest.step(now,158+now,280,now<1.4?1:0,1)
+  const { hits,streaks }=rainTest
+  for(let i=0;i<hits.length;i+=4){
+    const stamp=hits[i+2],power=hits[i+3]
+    if(!power || stamp<=prev)continue
+    assert.ok(stamp<=now && stamp>=.55)
+    const x=hits[i],z=hits[i+1],dt=stamp-prev
+    const y=rainSurface(x,z)
+    assert.equal(y===0,power<0)
+    const prior=airborne.get(Math.abs(power))
+    assert.ok(prior?.some(([px,py,pz])=>Math.hypot(px+1.19*dt-x,py-9.4*dt-y,pz+.74*dt-z)<.0001),
+      'Impact has no matching falling particle')
+    if(power<0)riverHits++
+    else poolHits++
+    if(stamp>1.4)afterStop++
+  }
+  airborne.clear()
+  for(let i=0;i<count*4;i+=4){
+    const power=streaks[i+3]
+    if(!airborne.has(power))airborne.set(power,[])
+    airborne.get(power).push([streaks[i]*10,(streaks[i+1]+5.6)*10,streaks[i+2]*10])
+  }
+}
+assert.ok(riverHits && poolHits && afterStop && !airborne.size)
+assert.equal(rainTest.step(2.55,0,-500,1,1),0)
+assert.ok(rainTest.hits.every((v,i)=>i%4!==3 || !v),'No rings carried across a camera jump')
+console.log(`PASS: matched ${riverHits} river and ${poolHits} pavement impacts to falling drops.`)
+const { advanceDay } = await loader.import('../app/components/inkroom/clock.ts')
+const { calendar } = await loader.import('../app/components/inkroom/bay/calendar.ts')
+assert.deepEqual(advanceDay('2026-12-31',1442),{day:'2027-01-01',minutes:2})
+assert.ok(calendar('2027-01-01',2).midnight)
+assert.equal(calendar('2027-01-01',10).midnight,false)
+assert.equal(calendar('2027-01-07',2).holiday,false)
+const { furnishings } = await loader.import('../app/components/inkroom/decor.ts')
+const preset= furnishings({desk:2,chair:10,lamp:'1',clock:false,memo:'x'.repeat(55)})
+assert.deepEqual([preset.desk,preset.chair,preset.lamp,preset.clock,preset.memo.length],[2,0,0,false,48])
+const { recordReading, monthCells, loadDays } = await loader.import('../app/components/inkroom/readingLog.ts')
+const midnight = new Date(2028,2,1).getTime()
+const days = {}
+assert.equal(recordReading(days,midnight-9000,midnight+7000,12000),0)
+assert.deepEqual(days,{'2028-02-29':{read:9000,focus:9000},'2028-03-01':{read:7000,focus:3000}})
+assert.deepEqual(loadDays(JSON.stringify(days)),days)
+assert.deepEqual(loadDays('{"2026-12-27":{"read":1,"focus":2}}'),{})
+assert.equal(monthCells(new Date(2028,1,1)).filter(Boolean).length,29)
+assert.equal(monthCells(new Date(2027,1,1))[0],'2027-02-01')
+console.log('PASS: InkRoom clock, room finishes, midnight focus split and leap month calendar.')
 const { hinterland } = await loader.import('../app/components/inkroom/bay/highlands.ts')
 const { trafficLanes } = await loader.import('../app/components/inkroom/bay/lanes.ts')
 const { traffic } = await loader.import('../app/components/inkroom/bay/traffic.ts')

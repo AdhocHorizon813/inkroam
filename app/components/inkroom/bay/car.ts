@@ -142,7 +142,7 @@ export function carLights(state:BayWeather){
         coord=uv;
         vec4 eye=modelViewMatrix*instanceMatrix*vec4(position,1.);
         float distanceToEye=length(eye)/surveyScale;
-        float gate=smoothstep(.025,.66,night)*exp(-climate.y*distanceToEye*.008);
+        float gate=smoothstep(.025,.66,night)*exp(-climate.y*distanceToEye);
         kind=position.y>.5?0:position.y>.07?1:2;
         if(kind==0){
           vec3 axis=normalize(mat3(modelViewMatrix)*instanceMatrix[0].xyz);

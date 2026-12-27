@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { conditions, type Conditions } from './conditions'
 import { precipitation } from './precipitation'
+import { fallingRain } from './rainfall'
 import { weatherCycle, rainHistory } from './weather'
 import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
@@ -34,25 +35,28 @@ const fragmentShader=`
     vec3 col=sky(ray);
     col=mix(col,col*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
     col=mix(col,overcast(ray),climate.x);
-    col=mix(col,deckLight()*1.17,climate.y*(1.-smoothstep(0.,.48,ray.y)));
+    // A shallow fog layer gives the horizon the same colour as obscured hills.
+    col=bayFog(col,32./max(.045,ray.y),night,climate.y);
     gl_FragColor=vec4(max(vec3(0.),col),1.);
     #include <colorspace_fragment>
   }`
 
 export function waterfront(group:T.Group,shore:Shore) {
   const light=bayDaylight()
+  const exterior=new T.Group()
+  const drops=fallingRain(exterior,light.uniforms.night)
   const uniforms={
     ...light.uniforms,
+    ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
-    blueHour:{value:0},shoreWaves:{value:true},
+    blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
     weather:{value:cloudNoise()},seconds:{value:0},
   }
-  const exterior=new T.Group()
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
@@ -68,7 +72,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   }))
   panel.frustumCulled=false
   panel.renderOrder=2
-  const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night)
+  const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night,uniforms.climate)
   let sky=conditions()
   const cycle=weatherCycle()
   const residue=rainHistory()
@@ -80,7 +84,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const glass=new T.Vector3()
   function updateWeather(ms:number){
     const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
-    const remaining=sky.weatherMemory?residue(ms,rain,sky.autoWeather):0
+    const remaining=sky.weatherMemory?residue(ms,rain,sky.autoWeather,wet):0
     nextDrying=remaining>0?ms+60000:Infinity
     uniforms.climate.value.set(cover,fog,Math.max(wet,remaining*(1-frost)),frost)
     uniforms.rainfall.value=rain
@@ -132,6 +136,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.add(key,key.target)
   return {
     glass,
+    impacts:drops.uniforms,
     climate:uniforms.climate.value,
     calendar(day:string,minutes:number){
       if(day!==date){
@@ -149,6 +154,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     },
     radiance:uniforms.litOffices.value,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
+      drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
@@ -167,6 +173,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.mountainPrecision.value=sky.mountainPrecision/100
       uniforms.riverPrecision.value=sky.riverPrecision/100
       uniforms.shoreWaves.value=sky.shoreWaves
+      uniforms.puddleReflections.value=sky.reflections
       key.shadow.radius=sky.softShadows?1.8:.25
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0

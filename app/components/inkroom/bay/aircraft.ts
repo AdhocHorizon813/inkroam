@@ -58,7 +58,7 @@ export function airTraffic(parent:T.Group){
     plane.visible=enabled && t<84
     if(!plane.visible)return
     const dir=pass%2?-1:1
-    const fade=T.MathUtils.smoothstep(Math.min(t,84-t),0,12)*(1-climate.y)**2*(1-.84*climate.x)
+    const fade=T.MathUtils.smoothstep(Math.min(t,84-t),0,12)*Math.exp(-300*climate.y)*(1-.84*climate.x)
     hull.opacity=fade
     plane.position.set(dir*(t-42)*7.8,65-.19*t+6*(pass%3),-287+.82*t)
     plane.rotation.set(0,(dir===1?0:Math.PI)-dir*.105,-.024,'YXZ')

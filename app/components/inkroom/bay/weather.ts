@@ -1,6 +1,7 @@
 import type { Conditions } from './conditions'
 
 export type WeatherFrame={
+  // Fog extinction per survey unit (10 m). Other channels are in [0,1].
   cover:number; fog:number; rain:number; snow:number
   wet:number; frost:number; glass:number
 }
@@ -28,7 +29,7 @@ export function weatherAt(ms:number){
   const residue=mist?0:smooth(peak-74,peak+10,t)*(1-smooth(peak+140,592,t))
   const fog=(mist?.94:.12+.26*seed)*smooth(20,peak,t)*(1-smooth(peak+63,474,t))
   const frame:WeatherFrame={
-    cover:clouds*(mist?.74:snowing?.87:.94),fog,
+    cover:clouds*(mist?.74:snowing?.87:.94),fog:fog*.008,
     rain:snowing?0:water,snow:snowing?water:0,
     wet:snowing?0:residue,frost:snowing?residue:0,
     glass:snowing||mist?0:smooth(peak-74,peak-12,t)*(1-smooth(peak+75,peak+205,t)),
@@ -39,20 +40,25 @@ export function weatherAt(ms:number){
 }
 
 function manual(s:Conditions):WeatherFrame{
+  const rain=s.rain?s.rainIntensity:0,snow=s.snow?s.snowIntensity:0
+  const rate=Math.max(rain,snow)
   return {
-    cover:s.rain?.94:s.snow?.87:s.cloudy?.84:(s.clearingRain||s.clearingSnow)?.18:0,
-    fog:+s.fog,rain:+s.rain,snow:+s.snow,wet:+(s.rain||s.clearingRain),
-    frost:+(s.snow||s.clearingSnow),glass:s.rain?1:s.clearingRain?.24:0,
+    cover:rate?Math.max(s.cloudy?.84:0,.6+.4*Math.sqrt(rate)):s.cloudy?.84:(s.clearingRain||s.clearingSnow)?.18:0,
+    // About 5% contrast remains at the selected distance.
+    fog:s.fog?30/s.visibility:0,rain,snow,
+    wet:rain?.42+.58*Math.sqrt(rain):s.clearingRain?.84:0,
+    frost:snow?Math.sqrt(snow):+s.clearingSnow,
+    glass:rain?rain**.65:s.clearingRain?.24:0,
   }
 }
 
 export function weatherCycle(){
-  let automatic=false,started=0
+  let automatic=false,started=0,duration=3200
   let from:WeatherFrame|undefined, target:WeatherFrame|undefined
   function sample(ms:number):WeatherFrame{
     const goal=automatic?weatherAt(ms).frame:target!
     if(!from)return goal
-    const t=smooth(0,3200,ms-started)
+    const t=smooth(0,duration,ms-started)
     if(t===1){from=undefined;return goal}
     const result={...goal}
     for(const key of Object.keys(result) as (keyof WeatherFrame)[]){
@@ -67,6 +73,11 @@ export function weatherCycle(){
       if(target && automatic===s.autoWeather &&
         (automatic || (Object.keys(next) as (keyof WeatherFrame)[]).every(k=>target![k]===next[k])))return
       from=target && !instant?sample(ms):undefined
+      // A slider should track the hand. Keep the longer transition when
+      // a front arrives, departs or changes between rain and snow.
+      duration=target && !automatic && !s.autoWeather &&
+        (!!target.rain===!!next.rain && !!target.snow===!!next.snow && !!target.fog===!!next.fog)
+        && (target.fog!==next.fog || target.rain!==next.rain || target.snow!==next.snow) ? 380 : 3200
       started=ms
       automatic=s.autoWeather
       target=next
@@ -82,7 +93,7 @@ export function rainHistory(){
   const key='inkroom-last-rain'
   let last=0
   try{last=Number(localStorage.getItem(key))||0}catch{}
-  return (ms:number,rain:number,automatic:boolean)=>{
+  return (ms:number,rain:number,automatic:boolean,wet:number)=>{
     if(automatic && ms-last>600000){
       // Recover a shower that passed while the page was closed.
       const start=Math.floor(ms/600000)*600000
@@ -91,7 +102,9 @@ export function rainHistory(){
         if(t<=ms && weatherAt(t).frame.rain>.25){last=Math.max(last,t);break}
       }
     }
-    if(rain>.15 && ms-last>=60000){
+    // Do not let the first few drops snap a dry street to the retained
+    // water level while the rain transition is still filling the hollows.
+    if(rain>.15 && wet>=.68 && ms-last>=60000){
       last=ms
       try{localStorage.setItem(key,String(ms))}catch{}
     }

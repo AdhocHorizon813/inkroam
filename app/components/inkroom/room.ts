@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { steam } from './steam'
+import { furnishings3D } from './furnishing'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { daylight, landscape, paint, random, timber } from './landscape'
 
@@ -37,7 +38,8 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
     return mesh(new T.TubeGeometry(path,30,radius,9,false),mat,0,0,0)
   }
   const aperture=urban?.opening
-  const view:WindowView = rail ? rail.train(scene,wood,brass) : urban ? urban.city(scene,wood,box) : landscape(scene)
+  const desk=wood.clone()
+  const view:WindowView = rail ? rail.train(scene,wood,brass) : urban ? urban.city(scene,wood,box,desk) : landscape(scene)
   // Close the two returns at the window wall. In landscape the side rays
   // hit these before reaching the edge of the scenery behind the window.
   const halfWidth=urban?7.65:6.25
@@ -64,7 +66,7 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
       for(const z of [-2.08,1.88])box(x,(floor-.25)/2,z,.23,-floor-.25,.23,wood,.018)
     }
     // Desk, plaster reveal and recessed sash. The mullions cast real shadows.
-    box(0,-.125,-.12,9,.25,4.64,wood,.045)
+    box(0,-.125,-.12,9,.25,4.64,desk,.045)
   }
   if (!urban && !rail) {
     box(-1.1,.25,-2.48,5.92,.16,.62,wood,.025)
@@ -190,11 +192,19 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
   }
 
   // Reading lamp with articulated brass arm, dark enamel shade and diffuser.
-  round(2.27,.065,-.89,.365,.423,.126,dark)
+  const enamel=dark.clone()
+  const upholstery=new T.MeshStandardMaterial()
+  for(const x of [-.5,.5])for(const z of [2.34,3.1]){
+    box(x,(floor-.66)/2,z,.08,-floor-.66,.08,trim,.018)
+  }
+  box(0,-.61,2.72,1.2,.16,1,upholstery,.075)
+  box(0,-.14,3.14,1.2,.98,.14,upholstery,.06).rotation.x=.1
+  const decor=furnishings3D(scene,desk,enamel,upholstery,cloth)
+  round(2.27,.065,-.89,.365,.423,.126,enamel)
   round(2.27,.146,-.89,.155,.21,.068,brass)
   arc([[2.27,.18,-.89],[2.47,1.43,-.91],[2.28,1.88,-.82],[1.54,1.96,-.57],[1.47,1.8,-.53]],.033,brass)
   round(1.47,1.78,-.53,.108,.118,.19,brass)
-  round(1.47,1.538,-.53,.184,.502,.395,dark)
+  round(1.47,1.538,-.53,.184,.502,.395,enamel)
   round(1.47,1.346,-.53,.506,.509,.027,brass)
   const lampFace = new T.MeshBasicMaterial({color:0xfff3bf})
   round(1.47,1.324,-.53,.487,.477,.017,lampFace).castShadow = false
@@ -287,6 +297,7 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
   let light = daylight(990)
   let beamsEnabled = true
   return {
+    decorate:decor.decorate,
     quality(level:number) {
       const size=[512,1024,2048][level]!
       sun.shadow.mapSize.set(size,size)
@@ -296,6 +307,7 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
       view.quality?.(level)
     },
     time(mins:number) {
+      decor.time(mins)
       const previous=light
       light=daylight(mins)
       if (urban) {

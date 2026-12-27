@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { steam } from '../steam'
+import { furnishings3D } from '../furnishing'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { paint, random, timber } from '../landscape'
 import { oakFloor } from './floor'
@@ -18,7 +19,7 @@ export { loadShore } from './shore'
 export function hall(group:T.Group,shore:Shore) {
   const bay=waterfront(group,shore)
   const ceilingY=10.7
-  const light=lighting(group,bay.glass,ceilingY,bay.climate)
+  const light=lighting(group,bay.glass,ceilingY,bay.climate,bay.impacts)
   const height=ceilingY-floorY, middle=(floorY+ceilingY)/2
   const floor=oakFloor(group,bay.radiance,floorY,ceilingY)
   const rng=random(8721)
@@ -157,6 +158,18 @@ export function hall(group:T.Group,shore:Shore) {
   volumes.forEach((v,i)=>{shelves.setMatrixAt(i,v);shelves.setColorAt(i,colors[i]!)})
   group.add(shelves)
 
+  const curtain=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:1,emissiveIntensity:.08})
+  for(const side of [-1,1]){
+    const folds=new T.PlaneGeometry(1,1,96,12)
+    const p=folds.getAttribute('position'), uv=folds.getAttribute('uv')
+    for(let i=0;i<p.count;i++){
+      const u=uv.getX(i),v=uv.getY(i)
+      p.setXYZ(i,-side*u*(4.35-1.35*Math.sin(v*3.62)),v*(height-.18),.15*Math.sin(46*u+v))
+    }
+    folds.computeVertexNormals()
+    mesh(folds,curtain,side*20.6,floorY+.14,-6).castShadow=false
+  }
+  const decor=furnishings3D(group,walnut,enamel,leather,curtain,true)
   // Desk, tapered legs, drawers and a curved leather chair.
   const firstFurniture=group.children.length
   const desktop=box(0,-.088,0,6.4,.176,3.78,walnut,.027)
@@ -189,7 +202,7 @@ export function hall(group:T.Group,shore:Shore) {
   // Scale the small desktop items about their own contact points.
   const firstProp=group.children.length
   for(let i=0;i<3;i++){
-    const cover=[linen,leather,black][i]!
+    const cover=[linen,bronze,black][i]!
     const x=-2.28+i*.055,y=.112+i*.22
     box(x,y,-.72,1.08,.18,.82,paper,.016)
     for(const v of [-1,1])box(x,y+v*.098,-.72,1.12,.025,.85,cover,.01)
@@ -256,6 +269,7 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(sun,fill,lamp,lamp.target)
   return {
     library,row,shelves,
+    decorate:decor.decorate,
     calendar:bay.calendar,
     weatherStep:bay.weatherStep,
     conditions(value:Conditions,instant=false){
@@ -277,6 +291,7 @@ export function hall(group:T.Group,shore:Shore) {
       shadowSize(lamp,[512,1024,2048][level]!)
     },
     time(minutes:number) {
+      decor.time(minutes)
       const {dir,sunColor,power,skyLight,night,lamp:lamplight}=bay.time(minutes)
       const direct=2.43*power
       floor.time(night,direct*Math.max(0,dir.y),dir,sunColor,skyLight)

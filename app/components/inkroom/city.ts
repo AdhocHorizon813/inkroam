@@ -60,7 +60,7 @@ function weave() {
   })
 }
 
-export function city(scene:T.Group, wood:T.MeshStandardMaterial, box:Box) {
+export function city(scene:T.Group, wood:T.MeshStandardMaterial, box:Box, desk:T.MeshStandardMaterial) {
   const {left,right,top,floor,z,bars}=opening
   const width=right-left, h=top-floor, x=(left+right)/2, y=(top+floor)/2
   const wall=new T.MeshStandardMaterial({color:0xb2a99c})
@@ -83,7 +83,8 @@ export function city(scene:T.Group, wood:T.MeshStandardMaterial, box:Box) {
   box(.08,floor+.013,1.48,5.05,.026,3.35,new T.MeshStandardMaterial({map:weave(),roughness:1}),.009)
 
   wood.color.set(0x9c776b)
-  box(0,-.089,.05,6.4,.178,3.7,wood,.032)
+  desk.color.copy(wood.color)
+  box(0,-.089,.05,6.4,.178,3.7,desk,.032)
   box(0,-.208,.05,6.21,.06,3.52,frame,.01)
   for(const side of [-1,1]){
     const u=side*2.87
