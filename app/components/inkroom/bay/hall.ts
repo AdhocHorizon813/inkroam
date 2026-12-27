@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { steam } from '../steam'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { paint, random, timber } from '../landscape'
 import { oakFloor } from './floor'
@@ -17,7 +18,7 @@ export { loadShore } from './shore'
 export function hall(group:T.Group,shore:Shore) {
   const bay=waterfront(group,shore)
   const ceilingY=10.7
-  const light=lighting(group,bay.glass,ceilingY)
+  const light=lighting(group,bay.glass,ceilingY,bay.climate)
   const height=ceilingY-floorY, middle=(floorY+ceilingY)/2
   const floor=oakFloor(group,bay.radiance,floorY,ceilingY)
   const rng=random(8721)
@@ -209,10 +210,11 @@ export function hall(group:T.Group,shore:Shore) {
   polished.push(ceramic)
   lathe(-1.97,.03,.54,.39,.34,.052,ceramic)
   lathe(-1.97,.22,.54,.245,.177,.355,ceramic)
-  lathe(-1.97,.401,.54,.235,.235,.005,finish(0x301608,.15))
+  const drink=lathe(-1.97,.401,.54,.235,.235,.005,finish(0x301608,.15))
   mesh(new T.TorusGeometry(.242,.012,10,44),brass,-1.97,.4,.54).rotation.x=Math.PI/2
   mesh(new T.TorusGeometry(.114,.024,12,32),ceramic,-2.204,.24,.54)
   shrink(cup,-1.26,.57,.56)
+  const vapour=steam(group,drink.position.x,drink.position.y+.002,drink.position.z,.235*.56)
   const pen=group.children.length
   rod([1.59,.034,.28],[1.82,.034,1.29],.033,black)
   rod([1.58,.034,.23],[1.61,.034,.36],.034,brass)
@@ -254,11 +256,14 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(sun,fill,lamp,lamp.target)
   return {
     library,row,shelves,
+    calendar:bay.calendar,
     weatherStep:bay.weatherStep,
     conditions(value:Conditions,instant=false){
       bay.conditions(value,instant)
       floor.contactShadows(value.contactShadows)
-      light.contactShadows(value.contactShadows)
+      light.conditions(value)
+      sun.shadow.radius=value.softShadows?2.3:.25
+      lamp.shadow.radius=value.softShadows?3.4:.25
     },
     render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
       if(read<1)bay.prepare(renderer,camera)
@@ -287,7 +292,8 @@ export function hall(group:T.Group,shore:Shore) {
       lamp.intensity=.2+1.85*lamplight
       return true
     },
-    move(seconds:number,read:number) {
+    move(seconds:number,read:number,hot:boolean) {
+      vapour(seconds,hot && read<1)
       bay.move(seconds,read)
     },
   }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { steam } from './steam'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { daylight, landscape, paint, random, timber } from './landscape'
 
@@ -157,6 +158,7 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
   round(-2.05,.27,.19,.307,.237,.425,porcelain)
   round(-2.05,.486,.19,.298,.298,.014,cream)
   round(-2.05,.495,.19,.262,.262,.005,new T.MeshStandardMaterial({color:0x6e3321,roughness:.13}))
+  const vapour=steam(scene,-2.05,.498,.19,.262)
   arc([[-2.3,.4,.19],[-2.48,.39,.19],[-2.5,.24,.19],[-2.29,.16,.19]],.041,porcelain)
   for (const y of [.118,.445]) mesh(new T.TorusGeometry(.238+(y-.06)*.164,.009,6,40),brass,-2.05,y,.19).rotation.x = Math.PI/2
   const pen = new T.Group()
@@ -317,7 +319,8 @@ export function room(scene:T.Group, urban?:CityModule, rail?:typeof import('./tr
       // The shadow map stores depth, not the strength or colour of the sun.
       return light.power>0 && (!previous.power || previous.dx!==light.dx || previous.slope!==light.slope)
     },
-    move(t:number,read:number) {
+    move(t:number,read:number,hot:boolean) {
+      vapour(t,hot && read<1)
       dust.visible=read<1 && light.power>0
       beam.visible=!rail && beamsEnabled && dust.visible
       if(read===1) return

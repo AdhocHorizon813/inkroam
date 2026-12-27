@@ -3,6 +3,8 @@ import { pageScrollTop, readingLine, scrollPageTo } from '~/utils/page-scroll'
 import { musicPlayerKey } from '~/utils/music-player'
 import RoomMusic from './RoomMusic.vue'
 import RoomShelf from './RoomShelf.vue'
+import RoomViews from './RoomViews.vue'
+import type { Pose } from './bay/viewpoints'
 import RoomNotes from './RoomNotes.vue'
 import { bookmark, remember } from './progress'
 import type { RoomDocument } from './document'
@@ -31,8 +33,9 @@ const notebook=ref<InstanceType<typeof RoomNotes>>()
 watch(writing,open=>scene?.notes(open?notebook.value?.drawer:undefined),{flush:'post'})
 const indoorViews = [{ id: 'room', text: '书房' }, { id: 'desk', text: '书桌' }, { id: 'read', text: '阅读' }] as const
 const player = inject(musicPlayerKey, null)
-const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|null>(null)
-const inSettings=computed(()=>panel.value==='more'||panel.value==='environment'||panel.value==='performance')
+const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|'views'|null>(null)
+const inSettings=computed(()=>panel.value==='more'||panel.value==='environment'||panel.value==='performance'||panel.value==='views')
+const currentPose=ref<Pose>()
 const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
 const page = ref(0), single = ref(false), size = ref(21)
 const minSize=14, maxSize=32
@@ -74,7 +77,7 @@ const baseURL=useRuntimeConfig().app.baseURL
 const sounds=shallowReactive<Partial<Record<Ambience,AbortController>>>({})
 const soundError=ref(false)
 const session = new AbortController()
-const clock = useRoomClock(n=>scene?.time(n))
+const clock = useRoomClock((n,day)=>scene?.time(n,day))
 const { minutes, time, daylight, running, speed, setTime } = clock
 let moved = false
 let layingOut = false
@@ -284,6 +287,17 @@ function canvasClick(e:MouseEvent){
   hidden.value=false
   openPanel(null)
 }
+function visit(pose:Pose){
+  if(busy.value || requested.value || !scene?.flyTo(pose))return
+  flying.value=true
+  cancel()
+  wake()
+}
+function lens(fov:number){
+  if(!currentPose.value)return
+  currentPose.value.fov=fov
+  scene?.flyTo(currentPose.value)
+}
 function toggleFlight(){
   if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
   flying.value=!flying.value
@@ -322,6 +336,7 @@ function changeView(v:CameraView) {
 }
 function openPanel(id:typeof panel.value) {
   if(panel.value==='clock') store()
+  if(id==='views')currentPose.value=scene?.snapshot()
   panel.value=panel.value===id?null:id
 }
 function inputTime(e:Event) {
@@ -495,7 +510,7 @@ onMounted(async()=>{
       blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
     scene.conditions(weather)
-    scene.time(clock.snapshot().minutes)
+    scene.time(clock.snapshot().minutes,clock.day.value)
     scene.lookAround(looking.value)
     scene.camera(view.value,true)
     await layout()
@@ -565,6 +580,7 @@ onBeforeUnmount(()=>{
       </div>
       <Transition name="ir-pop">
         <section v-if="panel==='clock'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel">
+          <label>世界日期<input type="date" style="width:155px" :value="clock.day.value" @change="clock.setDay(($event.target as HTMLInputElement).value);store()" /></label>
           <label>窗外时刻<input type="time" :value="time" @focus="clock.edit(true)" @blur="clock.edit(false)" @input="inputTime" @change="store" /></label>
           <GlassRange><input aria-label="时间" @pointerdown="clock.edit(true)" @lostpointercapture="clock.edit(false)" @pointerup="clock.edit(false)" @pointercancel="clock.edit(false)" :style="{ '--ir-fill': minutes/1439*100+'%' }" type="range" min="0" max="1439" step="1" :value="minutes" :aria-valuetext="time" @input="setTime(Number(($event.target as HTMLInputElement).value))" @change="store"></GlassRange>
           <div class="ir-options ir-presets"><button v-for="(t,i) in [320,750,990,1150,1420]" :key="t" @click="setTime(t);store()">{{ ['晨曦','正午','午后','暮色','深夜'][i] }}</button></div>
@@ -575,9 +591,13 @@ onBeforeUnmount(()=>{
           <div class="ir-options ir-rates" role="group" aria-label="时间流动速率">
             <button v-for="rate in rates" :key="rate" :aria-pressed="speed===rate" @click="clock.setSpeed(rate);store()">{{ rate }}×</button>
           </div>
+          <small>开启时间流动后，离开书房也按所选倍速推进。江湾元旦零点起有十分钟烟花。</small>
         </section>
         <section v-else-if="panel==='music' && player" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel" aria-label="书房音乐">
           <RoomMusic :player="player" />
+        </section>
+        <section v-else-if="panel==='views'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="江湾机位">
+          <RoomViews :pose="currentPose" @visit="visit" @lens="lens" @back="openPanel('more')" />
         </section>
         <section v-else-if="panel==='performance'" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" v-glass-presence="!closing" class="ir-glass ir-panel ir-environment" aria-label="性能">
           <div class="ir-options">
@@ -593,12 +613,13 @@ onBeforeUnmount(()=>{
             <button v-for="value in precisions" :key="value" :aria-pressed="weather[key]===value"
               :disabled="key==='riverPrecision' && level===0" @click="setPrecision(key,value)">{{ value }}%</button>
           </div>
-          <small v-if="level===0">低画质使用预渲染倒影。切换到中或高画质可调节实时倒影。</small>
+          <small v-if="level===0">低画质使用预渲染倒影，暂不启用 GTAO、湿地倒影、曝光和景深。</small>
           <small v-else>精度按当前画质计算。画面卡顿时，建议先降低山体云雾精度。</small>
           <div class="ir-weather" role="group" aria-label="画面效果">
             <div v-for="(label,key) in performanceLabels" :key="key" class="ir-options ir-setting">
               <span>{{ label }}</span>
               <button role="switch" :aria-label="label" :aria-checked="weather[key]"
+                :disabled="level===0 && ['gtao','reflections','exposure','dof'].includes(key)"
                 @click="weather[key]=!weather[key]; applyWeather()"><span /></button>
             </div>
           </div>
@@ -649,6 +670,9 @@ onBeforeUnmount(()=>{
             <span>自由世界</span>
             <button role="switch" aria-label="自由世界" :aria-checked="flying" :disabled="busy || !!requested" @click="toggleFlight"><span /></button>
           </div>
+          <div v-if="setting==='bay'" class="ir-options ir-setting">
+            <button class="ir-environment-link" :disabled="busy || !!requested" @click="openPanel('views')">江湾机位<b aria-hidden="true">›</b></button>
+          </div>
           <div class="ir-options ir-setting">
             <button class="ir-environment-link" @click="openPanel('environment')">{{ setting==='bay'?'天气与环境':'环境音' }}<b aria-hidden="true">›</b></button>
           </div>
@@ -671,6 +695,10 @@ onBeforeUnmount(()=>{
             <button role="switch" aria-label="显示 SVG 背景" :aria-checked="svgBackground" :disabled="busy" @click="toggleBackground"><span /></button>
           </div>
           <div v-if="setting!=='bay'" class="ir-options">画质<button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button></div>
+          <div v-if="setting!=='bay'" class="ir-options ir-setting">
+            <span>杯中热气</span>
+            <button role="switch" aria-label="杯中热气" :aria-checked="weather.steam" @click="weather.steam=!weather.steam; applyWeather()"><span /></button>
+          </div>
           <div class="ir-options">
             <button @click="toggleSound">纸声 {{ sound?'开':'关' }}</button>
             <button v-if="shell?.requestFullscreen" @click="fullscreen">{{ full?'退出全屏':'全屏' }}</button>
@@ -687,6 +715,7 @@ onBeforeUnmount(()=>{
         <button v-for="move in flightButtons" :key="move.code" class="ir-flight-hold"
           @pointerdown="scene?.flyButton($event,move.code)" @lostpointercapture="scene?.flyButton($event,move.code)">{{ move.label }}</button>
         <i />
+        <button :disabled="busy || !!requested" :aria-expanded="panel==='views'" @click="openPanel('views')">机位</button>
         <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
       </div>
       <div v-else-if="ready && !browsing" :inert="writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">

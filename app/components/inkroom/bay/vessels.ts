@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { channelZ, personHeight, surveyMetres, waterLevel } from './survey'
+import { ferryService } from './ferry'
 
 type Point=[number,number,number]
 const white=0xeeeadd, navy=0x102645, teak=0xa57046, rubber=0x151c24
@@ -10,7 +11,7 @@ const routes=[
   {length:23.6,beam:6.1,x:28,z:-65,speed:-5.8,ferry:false},
   {length:37,beam:9.4,x:17,z:-71,speed:6.5,ferry:true},
   {length:17.5,beam:4.9,x:-14,z:channelZ,speed:7.4,ferry:false},
-  {length:32,beam:8.5,x:48,z:-104,speed:-5.2,ferry:true},
+  {length:32,beam:8.5,x:48,z:-104,speed:-5.2,ferry:true,local:true},
 ]
 
 // Build in metres. +X points to the bow, +Z to starboard, Y=0 is the
@@ -188,7 +189,8 @@ export function fleet(parent:T.Group){
   const boats=routes.map(route=>{
     const boat=vessel(route)
     parent.add(boat.group)
-    return {...boat,route}
+    const service=route.local?ferryService(route.beam,route.speed):undefined
+    return {...boat,route,service}
   })
   // Reuse the yacht meshes and lamp materials in the mooring area.
   // Only vessels under way contribute a wake to the river shader.
@@ -198,6 +200,7 @@ export function fleet(parent:T.Group){
   ]
   for(const {group} of moorings)parent.add(group)
   const wakes=routes.map(()=>new T.Vector4())
+  const wakePower=new Float32Array(routes.length).fill(1)
   function sail(seconds:number,night:number){
     const light=T.MathUtils.smoothstep(night,.05,.7)
     for(const {group,x,z,yaw} of moorings){
@@ -205,19 +208,21 @@ export function fleet(parent:T.Group){
       group.position.set(x,waterLevel+.01*Math.sin(phase),z)
       group.rotation.set(.026*Math.sin(phase*.76),yaw+.06*Math.sin(seconds*.12+x),.01*Math.cos(phase),'YXZ')
     }
-    for(const [i,{group,lamps,route}] of boats.entries()){
+    for(const [i,{group,lamps,route,service}] of boats.entries()){
       const {x,z,speed,length}=route
       const heading=Math.sign(speed)
-      const px=T.MathUtils.euclideanModulo(x+seconds*speed/surveyMetres+242,484)-242
+      const local=service?.sample(seconds)
+      const px=local?.x??(T.MathUtils.euclideanModulo(x+seconds*speed/surveyMetres+242,484)-242)
       const phase=seconds*1.36+i*2.45
       const bend=(px-x)*.052
-      const pz=z+1.35*Math.sin(bend)
-      const yaw=(heading>0 ? 0 : Math.PI)-Math.atan(1.35*.052*Math.cos(bend))
+      const pz=local?.z??(z+1.35*Math.sin(bend))
+      const yaw=local?.yaw??((heading>0 ? 0 : Math.PI)-Math.atan(1.35*.052*Math.cos(bend)))
+      wakePower[i]=local?.power??1
       group.position.set(px,waterLevel+.009*Math.sin(phase),pz)
       group.rotation.set(.021*Math.sin(phase*.76),yaw,.009*Math.cos(phase),'YXZ')
       for(const {mat,power} of lamps)mat.emissiveIntensity=light*power
       wakes[i]!.set(px,pz,yaw,length/surveyMetres)
     }
   }
-  return {wakes,sail}
+  return {wakes,wakePower,sail}
 }

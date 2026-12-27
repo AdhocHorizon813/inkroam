@@ -25,6 +25,10 @@ export const waterLevel=-5.6
 export const bankZ=-140
 export const nearZ=bankZ+168
 export const channelZ=bankZ+53
+export const pavementY=waterLevel+69*2.65/256
+// Centre ferry pier and rubber fenders in scripts/art/bay.py.
+export const landingX=26
+export const landingZ=shoreline(landingX)+2*3.22
 
 export function shoreline(x:number){
   // Same three headlands as coast() in scripts/art/bay.py.

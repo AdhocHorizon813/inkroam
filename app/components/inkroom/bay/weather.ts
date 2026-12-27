@@ -75,3 +75,26 @@ export function weatherCycle(){
     sample,
   }
 }
+
+// Surface water outlasts a ten-minute weather front. Use wall time, like
+// weatherAt, so accelerated sunset previews do not instantly dry the pavement.
+export function rainHistory(){
+  const key='inkroom-last-rain'
+  let last=0
+  try{last=Number(localStorage.getItem(key))||0}catch{}
+  return (ms:number,rain:number,automatic:boolean)=>{
+    if(automatic && ms-last>600000){
+      // Recover a shower that passed while the page was closed.
+      const start=Math.floor(ms/600000)*600000
+      for(let i=0;i<4;i++){
+        const t=start+240000-i*600000
+        if(t<=ms && weatherAt(t).frame.rain>.25){last=Math.max(last,t);break}
+      }
+    }
+    if(rain>.15 && ms-last>=60000){
+      last=ms
+      try{localStorage.setItem(key,String(ms))}catch{}
+    }
+    return last>0 && last<=ms?.68*(1-smooth(0,18*3600000,ms-last)):0
+  }
+}

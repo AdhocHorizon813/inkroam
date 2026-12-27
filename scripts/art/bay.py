@@ -1,6 +1,7 @@
 """Blender 4.3, run from project root with -b --factory-startup -Y -P scripts/art/bay.py.
 Renders the far buildings and nearer viaduct separately, in exact registration.
 Use -- draft to write smaller previews under tmp/ instead of the app assets.
+Add geometry to skip the offline plate renders.
 """
 import struct
 import zlib
@@ -229,8 +230,8 @@ def waterfront(side):
     if side<0: samples.reverse()
     strip(((bank(x,0,grade),(x,105 if side==1 else -124,grade)) for x in reversed(samples)),tarmac)
     # Wall, coping, pedestrian esplanade, planting beds, curb and boulevard.
-    for profile,m in [(rectangle(-.07,.07,-.55,.37),ash),
-                      (rectangle(-.1,.1,.37,.395),ivory),
+    for profile,m in [(rectangle(-.07,.07,-.55,.271),ash),
+                      (rectangle(-.1,.1,.271,.276),ivory),
                       (rectangle(.07,1.62,grade,.27),quay),
                       (rectangle(1.22,1.61,.27,.31),park),
                       (rectangle(2.95,3.33,grade,.283),quay)]:
@@ -240,9 +241,9 @@ def waterfront(side):
     berths=(-30,13,52) if side==1 else ()
     for a,b in zip(samples,samples[1:]):
         if abs(a)>68 or any(abs((a+b)/2-x)<.8 for x in berths): continue
-        beam(bank(a,.12,.27),bank(a,.12,.324),.003,steel)
-        for h in [.294,.324]:
-            beam(bank(a,.12,h),bank(b,.12,h),.0025,bronze)
+        beam(bank(a,.12,.27),bank(a,.12,.314),.002,steel)
+        for h in [.289,.301,.314]:
+            beam(bank(a,.12,h),bank(b,.12,h),.0015,bronze if h==.314 else steel)
     for i in range(-121,122):
         x=i+.17*rand()
         if abs(x-span(bank(x,1.4,0)[1]).x)>1.62:
@@ -253,9 +254,14 @@ def waterfront(side):
                 lamp(*bank(x,1.12,.27),0,side)
             if i%4==0:
                 for k in [-.33,.33]:
-                    slab(*bank(x+k,.65,.27),.14,.035,.025,bronze)
-                    beam(bank(x+k,.65,.27),bank(x+k,.65,.387),.007,steel)
-                slab(*bank(x,.65,.38),.95,.051,.014,bronze)
+                    # Slatted two-metre benches, 45 cm seat height.
+                    for dx in [-.038,.038]:
+                        slab(*bank(x+k+dx,.65,.27),.004,.023,.016,steel)
+                        beam(bank(x+k+dx,.662,.27),bank(x+k+dx,.666,.305),.0017,steel)
+                    for t in [-1,0,1]:
+                        slab(*bank(x+k,.65+.008*t,.285),.106,.007,.002,bronze)
+                    for h in [.293,.3]:
+                        slab(*bank(x+k,.664,h),.106,.003,.005,bronze)
     if side==1:
         # Low terraces follow the river. The orthogonal street grid only
         # starts behind them. Leave a corridor beneath the bridge approach.
@@ -271,26 +277,47 @@ def waterfront(side):
         # Recessed ferry halls, floating pontoons and a line of bollards.
         for x in berths:
             edge=coast(x)
-            slab(x,edge-1.34,-.07,1.12,3.35,.24,ash)
-            slab(x,edge-2.84,-.08,3.8,.73,.21,quay)
+            # A covered gangway descends to the ferry's boarding deck.
+            def ramp(u,d,h):
+                return (x+d,edge-u,.27+(.066-.27)*u/2.5+h)
+            sweep([0,2.5],ramp,rectangle(-.56,.56,-.04,0),quay)
+            slab(x,edge-2.84,-.08,3.8,.73,.146,quay)
             for dx in [-.46,.46]:
-                for dy in [.4,1.22,2.17]:
-                    slab(x+dx,edge-dy,.17,.04,.04,.44,steel)
-            slab(x,edge-1.29,.61,1.19,2.36,.054,ivory)
+                for dy in [.1,.65,1.22,1.78,2.4]:
+                    slab(*ramp(dy,dx,0),.019,.019,.18,steel)
+                    beam(ramp(dy,dx*.83,.176),ramp(dy+.09,dx*.83,.176),.005,streetLight)
+                for h in [.018,.03,.045]:
+                    beam(ramp(0,dx,h),ramp(2.5,dx,h),.0025,bronze)
+                beam(ramp(0,dx,.174),ramp(2.5,dx,.174),.007,steel)
+                beam(ramp(0,dx*1.25,.178),ramp(2.5,dx*1.25,.178),.004,lobby)
+            sweep([0,2.5],ramp,rectangle(-.59,.59,.18,.193),ivory)
             # Covered waiting bays, warm downlights, rubber fenders.
             for sign in [-1,1]:
                 u=x+sign*1.14
                 for offset in [-.51,0,.51]:
-                    slab(u+offset,edge-2.58,.13,.022,.025,.178,steel)
-                slab(u,edge-2.74,.308,1.21,.49,.019,ivory)
-                slab(u,edge-2.89,.294,.77,.017,.014,lobby)
-                slab(u,edge-2.66,.153,.84,.047,.014,bronze)
+                    slab(u+offset,edge-2.58,.066,.014,.014,.128,steel)
+                slab(u,edge-2.74,.194,1.21,.49,.012,ivory)
+                for dx in [-.4,0,.4]:
+                    beam((u+dx-.09,edge-2.96,.187),(u+dx+.09,edge-2.96,.187),.005,streetLight)
+                slab(u,edge-2.987,.194,1.21,.006,.009,lobby)
+                for k in range(9):
+                    slab(u+(k-4)*.145,edge-2.74,.206,.008,.49,.004,steel)
+                slab(u,edge-2.66,.081,.84,.028,.003,bronze)
                 for offset in [-.32,.32]:
-                    slab(u+offset,edge-2.66,.13,.021,.046,.023,steel)
+                    slab(u+offset,edge-2.66,.066,.012,.026,.015,steel)
                 for offset in [-.58,0,.58]:
-                    beam((u+offset,edge-3.22,-.18),(u+offset,edge-3.22,.133),.048,carbon)
+                    beam((u+offset,edge-3.22,-.08),(u+offset,edge-3.22,.065),.018,carbon)
             for dx in [-1.71,-1,1,1.71]:
-                slab(x+dx,edge-3.11,.13,.07,.08,.09,carbon)
+                slab(x+dx,edge-3.11,.066,.028,.024,.024,carbon)
+            for sign in [-1,1]:
+                for dx in [.6,1.3,1.85]:
+                    beam((x+sign*dx,edge-2.5,.066),(x+sign*dx,edge-2.5,.117),.003,steel)
+                for h in [.088,.115]:
+                    beam((x+sign*.6,edge-2.5,h),(x+sign*1.85,edge-2.5,h),.003,bronze)
+                for dx in [.4,1.84]:
+                    u=x+sign*dx
+                    slab(u,edge-3.09,.066,.019,.019,.044,steel)
+                    beam((u,edge-3.09,.11),(u,edge-3.09,.12),.009,streetLight)
     finish('Riverside '+str(side))
 
 def harbour_tower(x,y,w,d,height,lantern):
@@ -889,6 +916,8 @@ for obj in scene.objects:
 with (folder/'district.bin').open('wb') as file:
     file.write(zlib.compress(instances,9))
 print('Instances',len(instances)//16)
+if 'geometry' in sys.argv:
+    sys.exit(0)
 for near in [False,True]:
     for obj in scene.objects:
         if obj.type=='MESH':

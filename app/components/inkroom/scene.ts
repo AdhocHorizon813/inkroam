@@ -7,6 +7,7 @@ import { conditions, type Conditions } from './bay/conditions'
 import { shelfDistance, shelfLayout, shelfOrigin, type ShelfEntry } from './bay/catalogue'
 import { bayFar, eyeY, eyeZ, surveyScale, unitsPerMetre, waterLevel } from './bay/survey'
 import type { fly } from './bay/flight'
+import type { Pose } from './bay/viewpoints'
 import type { SettingSource } from './settings'
 
 export type CameraView = 'harbour' | 'room' | 'desk' | 'read'
@@ -56,7 +57,7 @@ function buildRoom(source:SettingSource) {
 export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks, source:SettingSource) {
   const renderer=new T.WebGLRenderer({ canvas, antialias:true, logarithmicDepthBuffer:true, powerPreference:'low-power' })
   renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFSoftShadowMap
+  renderer.shadowMap.type=T.PCFShadowMap
   renderer.shadowMap.autoUpdate=false
   const scene=new T.Scene()
   scene.background=new T.Color(0x463126)
@@ -66,6 +67,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   let env=buildRoom(source)
   let minutes=990
+  let worldDay=''
   let weather=conditions()
   let weatherStamp=-Infinity
   scene.add(env.group)
@@ -354,7 +356,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }
     if(motion) motion(now)
     else if(drag?.ready) bend(drag.fraction,destination(drag.dir))
-    env.move(reduced.matches ? 0 : elapsed,read)
+    env.move(reduced.matches ? 0 : elapsed,read,weather.steam)
     draw()
   }
   function visibility() {
@@ -401,9 +403,12 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
         await Promise.allSettled(layers.map(el=>el.animate([{opacity:1},{opacity:0}],{duration:170,easing:'ease-in'}).finished))
       }
       if(disposed) return false
-      if(next.id==='bay')next.conditions(weather)
+      if(next.id==='bay'){
+        next.conditions(weather)
+        if(worldDay)next.calendar(worldDay,minutes)
+      }
       next.time(minutes)
-      next.move(reduced.matches?0:elapsed,read)
+      next.move(reduced.matches?0:elapsed,read,weather.steam)
       const previous=env
       yaw=pitch=0
       env=next
@@ -558,7 +563,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   canvas.addEventListener('webglcontextlost',cb.failed,options)
   document.addEventListener('visibilitychange',visibility,options)
   resizeObserver.observe(canvas)
-  env.move(0,0);resize();visibility()
+  env.move(0,0,weather.steam);resize();visibility()
   return {
     setEdition,jump,flip,changeRoom,freeWorld,capture,
     takeBook,
@@ -599,6 +604,13 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       dirty=true
     },
     flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
+    snapshot(){return flight?.snapshot()},
+    flyTo(pose:Pose){
+      if(!freeWorld(true))return false
+      flight?.restore(pose)
+      dirty=true
+      return true
+    },
     lookAround(enabled:boolean){
       looking=enabled
       if(!enabled && !flight && (yaw || pitch)){
@@ -617,13 +629,15 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     },
     conditions(value:Conditions) {
       weather={...value}
+      dirty=true
       if(env.id!=='bay')return
       env.conditions(weather,reduced.matches || read===1)
       env.time(minutes)
       renderer.shadowMap.needsUpdate=true
-      dirty=true
     },
-    time(value:number) {
+    time(value:number,day:string) {
+      worldDay=day
+      if(env.id==='bay')env.calendar(day,value)
       minutes=value
       if(env.time(minutes)) renderer.shadowMap.needsUpdate=true
       dirty=true

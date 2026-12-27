@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { conditions, type Conditions } from './conditions'
 import { precipitation } from './precipitation'
-import { weatherCycle } from './weather'
+import { weatherCycle, rainHistory } from './weather'
+import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
@@ -9,6 +10,8 @@ import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
 import { traffic } from './traffic'
+import { promenade } from './promenade'
+import { airTraffic } from './aircraft'
 import { observationWheel } from './observation-wheel'
 import { eyeY, eyeZ, surveyGLSL, surveyScale } from './survey'
 import { river } from './river'
@@ -40,8 +43,9 @@ export function waterfront(group:T.Group,shore:Shore) {
   const light=bayDaylight()
   const uniforms={
     ...light.uniforms,
+    leaves:{value:new T.Color(1,1,1)},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
-    blueHour:{value:0},
+    blueHour:{value:0},shoreWaves:{value:true},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
@@ -67,11 +71,18 @@ export function waterfront(group:T.Group,shore:Shore) {
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night)
   let sky=conditions()
   const cycle=weatherCycle()
+  const residue=rainHistory()
+  const celebrate=festivities(exterior)
+  let date='',holiday=false,midnight=false
+  const foliage=new T.Color()
+  let nextDrying=0
   // x = water remaining on the panes, y = rate of new impacts, z = time.
   const glass=new T.Vector3()
   function updateWeather(ms:number){
     const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
-    uniforms.climate.value.set(cover,fog,wet,frost)
+    const remaining=sky.weatherMemory?residue(ms,rain,sky.autoWeather):0
+    nextDrying=remaining>0?ms+60000:Infinity
+    uniforms.climate.value.set(cover,fog,Math.max(wet,remaining*(1-frost)),frost)
     uniforms.rainfall.value=rain
     precipitate(rain,snow)
     glass.x=sky.windowDrops?film:0
@@ -89,6 +100,8 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.add(panel)
   const mountain=district(exterior,shore.model,uniforms,probe.texture)
   const drive=traffic(exterior,shore.model,mountain,uniforms)
+  const walk=promenade(exterior,uniforms)
+  const pass=airTraffic(exterior)
   const sail=river(exterior,uniforms)
   const revolve=observationWheel(exterior)
   // Standard materials (boats and wheel) need the same distance law as
@@ -119,14 +132,26 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.add(key,key.target)
   return {
     glass,
+    climate:uniforms.climate.value,
+    calendar(day:string,minutes:number){
+      if(day!==date){
+        date=day
+        const info=calendar(day,minutes)
+        foliage.copy(info.leaves).multiply(new T.Color(2.7,1.28,1.72))
+        holiday=info.holiday
+      }
+      midnight=day.endsWith('-01-01') && minutes<10
+    },
     weatherStep(ms:number){
-      if(!cycle.active)return false
+      if(!cycle.active && ms<nextDrying)return false
       updateWeather(ms)
       return true
     },
     radiance:uniforms.litOffices.value,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
       drive(uniforms.seconds.value,sky.traffic,camera)
+      walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
+      pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
       probe.update(renderer)
     },
     quality(level:number){
@@ -141,12 +166,16 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.cloudPrecision.value=sky.cloudPrecision/100
       uniforms.mountainPrecision.value=sky.mountainPrecision/100
       uniforms.riverPrecision.value=sky.riverPrecision/100
+      uniforms.shoreWaves.value=sky.shoreWaves
+      key.shadow.radius=sky.softShadows?1.8:.25
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0
       uniforms.linked.value=sky.linked?1:0
       probe.invalidate()
     },
     time(minutes:number){
+      if(sky.seasons)uniforms.leaves.value.copy(foliage)
+      else uniforms.leaves.value.setRGB(1,1,1)
       const state=light.time(sky.blue?1080:minutes)
       if(sky.linked){
         const shade=uniforms.climate.value.x
@@ -165,6 +194,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       exterior.visible=read<1
       uniforms.seconds.value=seconds
       glass.z=seconds
+      celebrate(seconds,uniforms.night.value,uniforms.climate.value.y,holiday && sky.festivals,midnight && sky.fireworks)
       sail(seconds,uniforms.night.value)
       revolve(seconds,uniforms.night.value)
     },

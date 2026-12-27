@@ -52,6 +52,7 @@ const fragmentShader=`
   #include <logdepthbuf_pars_fragment>
   uniform vec3 sunDir;
   uniform sampler2D heights;
+  uniform vec3 leaves;
   uniform vec2 uvScale;
   varying vec3 world,slope;
   varying vec2 atlas;
@@ -97,7 +98,7 @@ const fragmentShader=`
     float wood=.48*grove(p*.064)+.32*grove(p*.25)+.20*grove(p*.86);
     float stone=smoothstep(.22,.56,1.-n.y+.27*(wood-.5));
     vec3 leaf=mix(vec3(.017,.059,.058),vec3(.091,.182,.094),wood);
-    vec3 surface=mix(leaf,vec3(.19,.18,.16),stone);
+    vec3 surface=mix(leaf*leaves,vec3(.19,.18,.16),stone);
     #ifdef SOUTH_BANK
     float aa=clamp(fwidth(verge.x)*.5,.01,.45);
     if(verge.y<2.6){

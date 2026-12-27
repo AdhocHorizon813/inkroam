@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { Pose } from './viewpoints'
 import { bayFar, eyeY, floorY, surveyScale, unitsPerMetre } from './survey'
 
 // The flight camera borrows the renderer, never the reading position.
@@ -69,6 +70,19 @@ export function fly(canvas:HTMLCanvasElement,camera:T.PerspectiveCamera,blocked:
     return 0
   }
   return {
+    snapshot():Pose{
+      const {x,y,z}=camera.position
+      return {x,y,z,yaw,pitch:T.MathUtils.clamp(pitch,-1.54,1.54),fov:camera.fov}
+    },
+    restore(pose:Pose){
+      clear()
+      camera.position.set(pose.x,pose.y,pose.z)
+      yaw=pose.yaw
+      pitch=pose.pitch
+      camera.fov=pose.fov
+      camera.updateProjectionMatrix()
+      changed=true
+    },
     hold(e:PointerEvent,code:string){
       if(e.type==='pointerdown'){
         if(blocked())return

@@ -9,7 +9,7 @@ const water={
   name:'Estuary',
   uniforms:{
     textureMatrix:{value:null},color:{value:null},tDiffuse:{value:null},
-    climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},
+    climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},shoreWaves:{value:true},
     seconds:{value:0},night:{value:1},sunDir:{value:new T.Vector3()},detail:{value:1},
     sunLight:{value:new T.Color()},skyLight:{value:new T.Color()},horizon:{value:new T.Color()},
     offices:{value:null},litOffices:{value:null},bridge:{value:null},lamps:{value:null},
@@ -31,16 +31,25 @@ const water={
     ${shadowFragment}
     ${surveyGLSL}
     uniform vec4 wakes[FLEET_SIZE];
+    uniform float wakePower[FLEET_SIZE];
     varying vec4 reflected;
     varying vec3 world;
     uniform sampler2D tDiffuse,offices,litOffices,bridge,lamps;
     uniform float seconds,night,detail,linked,rainfall;
+    uniform bool shoreWaves;
     uniform vec4 climate;
     uniform vec3 sunDir,sunLight,skyLight,horizon;
     vec2 slope(vec2 p,vec2 dir,float wavelength,float speed){
       float phase=dot(p,dir)*6.283185/wavelength+seconds*speed;
       float aa=1.-smoothstep(.85,4.8,fwidth(phase));
       return dir*(cos(phase)+.22*cos(2.*phase))*aa;
+    }
+    // Both profiles match the surveyed seawalls. Suppress unresolved
+    // wavelets in the panorama before evaluating the foreshore.
+    float quay(vec2 p){
+      if(p.y>-60.)return ${nearZ}.-40.*smoothstep(20.,84.,abs(p.x))-p.y;
+      vec3 d=(p.x-vec3(-8.,68.,-92.))/vec3(38.,48.,36.);
+      return p.y-(${bankZ}.+dot(vec3(-8.,18.,12.),exp(-d*d)));
     }
     vec3 baked(vec3 ray,vec2 ripple){
       vec2 dir=ray.xy/-min(ray.z,-.001);
@@ -69,7 +78,18 @@ const water={
         wave+=delta*exp(-abs(rim)*38.)*(1.-age)*9.*rainfall*(1.-smoothstep(.13,.6,fwidth(cell.x)));
       }
       float foam=0.;
+      float pixel=length(fwidth(p));
+      if(shoreWaves && pixel<.18 && (p.y<-119. || p.y>-17.)){
+        float depth=quay(p)-.14;
+        float strength=(1.-smoothstep(.035,.18,pixel))*(1.-smoothstep(0.,3.2,depth));
+        float phase=depth*14.+seconds*3.7+.8*chop.x+.32*swell.y;
+        float crest=sin(phase)+.46*sin(phase*1.38-seconds*6.2);
+        wave.y+=strength*crest*.94;
+        foam+=strength*smoothstep(.64,1.36,crest+micro.y*.42)*.41;
+      }
       for(int i=0;i<FLEET_SIZE;i++){
+        float power=wakePower[i];
+        if(power<=0.)continue;
         vec4 boat=wakes[i];
         vec2 d=(p-boat.xy)/boat.w;
         vec2 dir=vec2(cos(boat.z),-sin(boat.z));
@@ -80,8 +100,8 @@ const water={
         float chopLine=arm+.013*micro.x;
         float crest=exp(-abs(chopLine)*29.-max(0.,aft)*.62);
         float screw=exp(-abs(d.y)*9.-abs(aft-.5)*1.6)*smoothstep(.38,.55,aft);
-        wave+=vec2(-dir.y,dir.x)*(crest*cos(arm*105.-seconds*2.)*1.21+screw*micro.y);
-        foam+=(crest*.55+screw)*(.68+.22*micro.x+.15*chop.y);
+        wave+=power*vec2(-dir.y,dir.x)*(crest*cos(arm*105.-seconds*2.)*1.21+screw*micro.y);
+        foam+=power*(crest*.55+screw)*(.68+.22*micro.x+.15*chop.y);
       }
       vec3 n=normalize(vec3(wave.x*.043,1.,wave.y*.034));
       vec2 ripple=vec2(.0028,.018)*wave;
@@ -118,7 +138,7 @@ const water={
 }
 
 export function river(group:T.Group,state:Record<string,T.IUniform>){
-  const {wakes,sail}=fleet(group)
+  const {wakes,wakePower,sail}=fleet(group)
   const plane=new Reflector(new T.PlaneGeometry(2100,nearZ-bankZ+24),{
     shader:water,textureWidth:1024,textureHeight:512,clipBias:.0001,multisample:0,
   })
@@ -129,6 +149,7 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   const material=plane.material as T.ShaderMaterial
   material.defines.FLEET_SIZE=wakes.length
   uniforms.wakes={value:wakes}
+  uniforms.wakePower={value:wakePower}
   for(const key of Object.keys(state))if(key in uniforms)uniforms[key]=state[key]!
   const render=plane.onBeforeRender
   const target=plane.getRenderTarget()

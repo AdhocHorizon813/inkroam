@@ -3,6 +3,7 @@ import type * as T from 'three'
 import type { bayDaylight } from './daylight'
 
 export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
+  leaves:T.IUniform<T.Color>
   climate:T.IUniform<T.Vector4>
   linked:T.IUniform<number>
   airDepth:T.IUniform<number>

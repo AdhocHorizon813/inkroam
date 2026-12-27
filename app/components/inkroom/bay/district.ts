@@ -74,7 +74,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
   const pools=streetLighting(records)
   const roofs=roofMap(records,palette)
   const material=new T.ShaderMaterial({
-    uniforms:{climate,airDepth,linked,seconds,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
+    uniforms:{climate,airDepth,linked,seconds,leaves:state.leaves,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools}},
     vertexShader:`
       ${shadowVertex}
       ${surveyGLSL}
@@ -118,7 +118,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
       uniform sampler2D pools;
       uniform vec3 solar;
       uniform float emission[${emission.length}];
-      uniform vec3 horizon,sunDir,sunLight,skyLight;
+      uniform vec3 horizon,sunDir,sunLight,skyLight,leaves;
       ${glazingGLSL}
       void main(){
         #include <logdepthbuf_fragment>
@@ -136,6 +136,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
         vec3 diffuse=(albedo*(.18+.31*h)*skyLight+(.017+.24*glass)*sky)*(1.-night*.82);
         diffuse+=sunLight*sun*(albedo*2.3+reflection*(1.-.92*abs(normalDir.y)));
         int id=int(fixture.x+.5);
+        if(id>=19 && id<=22)diffuse*=leaves;
         float light=emission[id];
         float variation=fixture.y;
         bool windowPane=(id>=28 && id<=32);
@@ -186,6 +187,17 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather,skyCap
           color=mix(diffuse,lamp*light,gate);
         }
         if((id==17 || id==18 || id==19) && normalDir.y>.6){
+          if(id==17 && distanceToEye<35.){
+            // Staggered granite paving, with filtered joints at grazing angles.
+            vec2 tile=world.xz*vec2(8.,16.);
+            vec2 px=max(fwidth(tile),vec2(.001));
+            tile.x+=.5*mod(floor(tile.y),2.);
+            float grain=fract(dot(floor(tile),vec2(.7231,.3275)));
+            vec2 joint=1.-smoothstep(vec2(0.),px+.009,abs(fract(tile+.5)-.5));
+            float seam=max(joint.x,joint.y);
+            float clear=1.-smoothstep(.12,.85,max(px.x,px.y));
+            color*=1.+(.08*(grain-.5)-.26*seam)*clear;
+          }
           vec2 uv=vec2(.5)+vec2(world.x,${bankZ}.-world.z)/512.;
           float pool=texture2D(pools,uv).r;
           color+=smoothstep(.05,.6,night)*vec3(.19,.114,.054)*pool;
