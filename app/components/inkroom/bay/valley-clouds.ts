@@ -1,3 +1,4 @@
+import { cloudFloor, cloudCeiling, cloudSpan } from './cloud-shape'
 import { surveyGLSL } from './survey'
 import type * as T from 'three'
 import type { bayDaylight } from './daylight'
@@ -9,6 +10,7 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   airDepth:T.IUniform<number>
   cloudPrecision:T.IUniform<number>
   mountainPrecision:T.IUniform<number>
+  shape:T.IUniform<T.Data3DTexture>
   weather:T.IUniform<T.Data3DTexture>
   cloudOffset:T.IUniform<T.Vector2>
   seconds:T.IUniform<number>
@@ -29,6 +31,11 @@ export const cloudDeck=`
     f=f*f*(3.-2.*f);
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
   }
+  // Interleaved gradient noise keeps neighbours out of phase without
+  // frame history. In particular, a stationary reading view never crawls.
+  float marchJitter(vec2 pixel){
+    return fract(52.982*fract(dot(floor(pixel),vec2(.06711056,.00583715))));
+  }
   vec3 deckLight(){
     return mix(vec3(.48,.55,.63),vec3(.027,.036,.070),night);
   }
@@ -42,7 +49,7 @@ export const cloudDeck=`
 // RGB holds in-scattered light and alpha holds transmittance.
 export const valleyClouds=`
   ${surveyGLSL}
-  uniform highp sampler3D weather;
+  uniform highp sampler3D weather,shape;
   uniform vec4 climate;
   uniform float airDepth,cloudPrecision;
   uniform float seconds,detail,night,dusk;
@@ -54,73 +61,88 @@ export const valleyClouds=`
     return (1.-g*g)/(d*sqrt(d));
   }
 
-  const float lowestBase=.91;
-  const float cloudTop=3.5;
-  float density(vec3 p,bool fine,out float h){
+  const float lowestBase=${cloudFloor};
+  const float cloudTop=${cloudCeiling};
+  vec3 windPoint(vec3 p){
+    // Shear with altitude. Keep light and view samples in the same frame.
+    return p+vec3(.071*seconds+.23*(p.y-lowestBase),0.,-.016*seconds);
+  }
+  vec2 massHeight(vec3 q){
+    float z=(q.y-lowestBase)/(cloudTop-lowestBase);
+    float layers=float(textureSize(shape,0).z);
+    vec3 uv=vec3(q.xz/${cloudSpan.toFixed(1)},(z*(layers-1.)+.5)/layers);
+    vec2 field=textureLod(shape,uv,0.).rg;
+    field.x+=.096*climate.x;
+    return field;
+  }
+  float profile(float h){
+    return smoothstep(0.,.13,h)*(1.-smoothstep(.47,1.,h));
+  }
+  vec4 curlAt(vec3 q){
+    return textureLod(weather,q*.105+vec3(.19,-seconds*.004,.47),0.);
+  }
+  float relief(vec4 curl){
+    return .24*(curl.a-.5)+.16*(curl.g-.47);
+  }
+  float density(vec3 p,float detailWeight,out float h){
     h=0.;
     if(p.y<=lowestBase || p.y>=cloudTop)return 0.;
-    vec3 q=p+vec3(.071*seconds,0.,-.016*seconds);
-    vec4 cover=textureLod(weather,vec3(q.x*.011,.17,q.z*.012),0.);
-    // Moisture shifts the local condensation level. Smaller eddies tear
-    // into the underside without moving the towers above it.
-    vec4 eddy=textureLod(weather,vec3(q.x*.044,.68,q.z*.044),0.);
-    float baseY=1.25+clamp(.58*(.6-cover.r)+.66*(eddy.r-.5)+.29*(eddy.b-.46),-.34,.36);
-    h=(p.y-baseY)/(cloudTop-baseY);
-    if(h<=0.)return 0.;
-    q.x+=.46*h;
-    // Shear the rising lobes, then carve progressively smaller pockets in
-    // their boundaries. Keep the main billows in the shadow pass as well.
-    vec4 curl=textureLod(weather,q*.103+vec3(.19,-seconds*.004,.47),0.);
-    vec3 w=q+vec3(curl.r-.5,curl.b-.46,curl.g-.46)*vec3(.46,.29,.43);
-    vec4 base=textureLod(weather,w*vec3(.039,.052,.039),0.);
-    float fringe=.065*(curl.g-.46)+.045*(curl.b-.46);
-    float profile=smoothstep(0.,.155,h+fringe*smoothstep(0.,.063,h))*(1.-smoothstep(.27,1.,h));
-    float body=.54*base.a+.30*base.g+.16*base.b+1.05*(cover.r-.61);
-    body-=.31*(1.-profile);
-    if(body<.44)return 0.;
-    vec4 edge=textureLod(weather,w*.214+vec3(.0,-seconds*.007,.0),0.);
-    // At wider intervals, fade details smaller than a marching step.
-    float fineWeight=smoothstep(.2,.95,cloudPrecision);
-    body+=(.46+.54*fineWeight)*(.18*(edge.g-.47)+.12*(edge.b-.47)+.10*(edge.a-.5));
-    if(fine && detail>.5 && cloudPrecision>.25){
-      vec4 small=textureLod(weather,w.zxy*.63+edge.rgb*.061,0.);
-      body+=fineWeight*(.105*(small.g-.47)+.076*(small.b-.47));
-      if(detail>1. && cloudPrecision>.5)body+=.058*(textureLod(weather,w*1.72+small.agr*.048,0.).g-.47);
+    vec3 q=windPoint(p);
+    vec2 field=massHeight(q);
+    h=field.y;
+    if(field.x<.34 || h<=0.)return 0.;
+    vec4 curl=curlAt(q);
+    vec3 w=q+(curl.rbg-vec3(.5,.46,.46))*vec3(.42,.26,.39);
+    // Give the lower boundary its own rolling relief.
+    h=clamp(h+.075*(curl.g-.48)*smoothstep(0.,.07,h),0.,1.);
+    float body=field.x+relief(curl);
+    vec4 edge=textureLod(weather,w*.216+vec3(0.,-seconds*.007,0.),0.);
+    body+=(.55+.45*detailWeight)*(.17*(edge.g-.47)+.14*(edge.a-.5)+.08*(edge.b-.47));
+    if(detailWeight>.01 && body>.45 && body<.9){
+      vec4 fine=textureLod(weather,w.zxy*.64+edge.rgb*.061,0.);
+      body+=detailWeight*(.10*(fine.g-.47)+.072*(fine.b-.47));
+      if(detail>1. && detailWeight>.5)
+        body+=detailWeight*.056*(textureLod(weather,w*1.72+fine.agr*.048,0.).g-.47);
     }
-    float soften=.038*(1.-fineWeight);
-    return smoothstep(.608-soften,.773+soften,body)*profile;
+    float soften=.054*(1.-detailWeight);
+    return smoothstep(.585-soften,.77+soften,body)*profile(h);
   }
-  float opticalDepth(vec3 p,vec3 light){
-    // Ease off the secondary march more gradually to preserve self-shadow.
-    float budget=detail>1.?10.:detail>.5?6.:3.;
+
+  // Quadratically spaced shadow footprint: integrate the filtered
+  // macro shape instead of evaluating turbulent boundaries at every tap.
+  float opticalDepth(vec3 p,vec3 light,float rho){
+    float budget=detail>1.?6.:detail>.5?4.:2.;
     int taps=max(2,int(floor(budget*sqrt(cloudPrecision)+.5)));
+    float reach=min(3.2,(cloudTop-p.y)/max(light.y,.001));
     float depth=0.,prev=0.;
     for(int i=0;i<taps;i++){
       float t=(float(i)+1.)/float(taps);
-      float end=3.2*t*t;
-      vec3 probe=p+light*((prev+end)*.5);
-      if(probe.y>cloudTop)break;
-      float h;
-      depth+=density(probe,i<2,h)*(end-prev);
+      float end=reach*t*t;
+      vec3 q=windPoint(p+light*((prev+end)*.5));
+      vec2 field=massHeight(q);
+      if(i<2 && detail>.5)field.x+=relief(curlAt(q));
+      float shadow=smoothstep(.54,.81,field.x)*profile(field.y);
+      depth+=(i==0 ? mix(shadow,rho,.42) : shadow)*(end-prev);
       prev=end;
     }
     return depth*6.3;
   }
 
-  float valleyDensity(vec3 p){
-    if(p.z>=-305. || p.z<=-805. || p.y<5. || p.y>84.)return 0.;
+  float valleyDensity(vec3 p,out float lift){
+    lift=0.;
     float inland=-p.z;
     float belt=smoothstep(305.,369.,inland)*(1.-smoothstep(702.,805.,inland));
-    float height=p.y-22.-37.*smoothstep(315.,719.,inland);
-    if(abs(height)>25.)return 0.;
+    float height=p.y-25.-34.*smoothstep(315.,719.,inland);
+    if(abs(height)>28.)return 0.;
     vec3 wind=p+vec3(seconds*1.34,0.,-seconds*.28);
     vec4 field=textureLod(weather,wind*vec3(.00135,.003,.0016),0.);
-    float h=(height-19.*(field.r-.5))/13.;
-    vec4 tufts=textureLod(weather,wind*vec3(.004,.012,.004)+.15*field.rgb,0.);
-    float body=.67*field.a+.33*tufts.a+.16*(tufts.g-.5)-.31*h*h;
+    float h=(height-23.*(field.r-.5))/12.;
+    lift=smoothstep(-.84,.85,h);
+    vec4 tufts=textureLod(weather,wind*vec3(.005,.016,.004)+.15*field.rgb,0.);
+    float body=.55*field.a+.45*tufts.a+.23*(tufts.g-.5)-.26*h*h;
     if(detail>.5 && body>.32)
-      body+=.135*(textureLod(weather,wind*vec3(.013,.031,.011)+tufts.rgb*.13,0.).a-.5);
-    return smoothstep(.43,.74,body)*belt;
+      body+=.20*(textureLod(weather,wind*vec3(.013,.031,.011)+tufts.rgb*.13,0.).a-.5);
+    return smoothstep(.41,.73,body)*belt*smoothstep(5.,11.,p.y)*(1.-smoothstep(78.,84.,p.y));
   }
   vec3 cloudLight(float lunar){
     // Elevated cloud tops catch the sun beyond the local horizon.
@@ -132,15 +154,15 @@ export const valleyClouds=`
   }
   vec3 scatterCloud(vec3 p,float h,float rho,vec3 light,float phase,vec3 radiance,
                     vec3 haze,float d){
-    vec3 lower=mix(skyLight*vec3(.105,.138,.193),vec3(.015,.016,.044),night);
+    vec3 lower=mix(skyLight*vec3(.139,.168,.211),vec3(.015,.016,.044),night);
     vec3 upper=mix(skyLight*vec3(.39,.46,.55),vec3(.048,.055,.115),night);
-    float tau=opticalDepth(p,light);
+    float tau=opticalDepth(p,light,rho);
     // Direct scattering, then two broader lobes with shorter effective
     // path lengths to approximate the light diffused through dense cores.
     vec3 beam=exp(-tau*vec3(1.,.34,.092));
     float energy=dot(beam,vec3(.81*phase,.21,.086));
     vec3 ambient=mix(lower,upper,smoothstep(.02,.82,h))*(.60+.40*beam.y);
-    float rim=beam.x*exp(-rho*4.)*smoothstep(.14,.42,h);
+    float rim=beam.x*exp(-rho*3.5)*smoothstep(.05,.39,h);
     vec3 source=ambient+radiance*(energy*(.78+.22*(1.-exp(-rho*5.)))+.26*rim);
     // Compress the peak as one value, preserving hue, before the direct
     // sRGB path or a reflection target can clip individual channels.
@@ -152,52 +174,78 @@ export const valleyClouds=`
     return source;
   }
 
-  // Trace the same world-space volume to the sky, the first terrain
-  // triangle or a lamp. Distances along the ray are in kilometres.
+  // Clip a ray to a slab, including parallel rays and eyes inside it.
+  vec2 slab(float eye,float slope,float lo,float hi,float farD){
+    if(abs(slope)<.000001)
+      return vec2(0.,eye<lo || eye>hi ? -1. : farD);
+    vec2 t=(vec2(lo,hi)-eye)/slope;
+    return vec2(max(0.,min(t.x,t.y)),min(farD,max(t.x,t.y)));
+  }
+
   vec4 mountainAir(vec3 ray,float limit,vec3 haze,float jitter,bool extinctionOnly){
     vec4 air=vec4(0.,0.,0.,1.);
-    float end=min(79.,limit*km);
-    float base=(surveyPoint(cameraPosition).y+5.6)*km;
-    float start=0.;
-    if(ray.y>0.){
-      // The camera can be inside valley fog. A direction-dependent
-      // cloud base cuts the sky in half when looking along the ridge.
-      start=max(0.,(.16-base)/ray.y);
-      end=min(end,(cloudTop-base)/ray.y);
-    }else if(base<.16)return air;
+    vec3 eye=surveyPoint(cameraPosition);
+    float farD=min(79.,limit*km);
+    float base=(eye.y+5.6)*km;
+    // The curved altitude lies between the linear ray and its chord.
+    vec2 skyRange=slab(base,ray.y,lowestBase-.5*farD*farD/earth,cloudTop,farD);
+    // Solve the lower intersection exactly for rising rays. Starting
+    // at the same distance on both sides of a ridge avoids phase seams.
+    if(ray.y>=0. && base<lowestBase){
+      float rise=lowestBase-base;
+      skyRange.x=2.*rise/(ray.y+sqrt(ray.y*ray.y+2.*rise/earth));
+    }
+    vec2 belt=slab(eye.z*km,ray.z,-805.*km,-305.*km,farD);
+    vec2 layer=slab(eye.y*km,ray.y,5.*km,84.*km,farD);
+    vec2 valley=vec2(max(belt.x,layer.x),min(belt.y,layer.y));
+    if(airDepth<.5 || valley.y<=valley.x)valley=vec2(farD,-1.);
+    if(skyRange.y<=skyRange.x)skyRange=vec2(farD,-1.);
+    float start=min(skyRange.x,valley.x);
+    float end=max(skyRange.y,valley.y);
     if(end<=start)return air;
     float lunar=smoothstep(.65,.99,night);
     vec3 light=normalize(mix(vec3(solar.x,max(.025,solar.y),solar.z),moon,lunar));
     vec3 radiance=cloudLight(lunar);
-    float mu=dot(ray,light);
+    float mu=clamp(dot(ray,light),-1.,1.);
     float phase=.72*phaseHG(mu,.53)+.28*phaseHG(mu,-.24);
     vec3 mist=mix(skyLight*vec3(.26,.31,.38)+horizon*.10,
                   vec3(.023,.026,.066)+dusk*vec3(.093,.062,.11),night);
-    float stepSize=detail>1.?.103:detail>.5?.18:.36;
+    vec3 litMist=mist*1.13+radiance*(.19+.055*min(phase,3.));
+    float fineWeight=detail>.5 ? smoothstep(.2,.95,cloudPrecision) : 0.;
+    float stepSize=detail>1.?.115:detail>.5?.175:.27;
     // Precision controls samples per kilometre, not opacity. ds below
     // still integrates the full distance for the sky, terrain and lights.
-    stepSize=min(stepSize,.092/max(.01,abs(ray.y)))/cloudPrecision;
-    jitter=.5+(jitter-.5)*cloudPrecision;
-    float t=floor(start/stepSize)*stepSize;
-    for(int i=0;i<800;i++){
+    stepSize=min(stepSize,.082/max(.01,abs(ray.y)))/sqrt(cloudPrecision);
+    jitter=.5+(jitter-.5)*mix(.34,.21,cloudPrecision);
+    // The two spans may overlap. Only skip the gap when they are
+    // disjoint, never integrate it into the previous or next sample.
+    float firstEnd=min(valley.y,skyRange.y);
+    float nextStart=max(valley.x,skyRange.x);
+    bool gap=firstEnd>0. && firstEnd<nextStart;
+    float t=start;
+    for(int i=0;i<600;i++){
       if(t>=end || air.a<.004)break;
-      float ds=min(stepSize,end-t);
+      if(gap && t>=firstEnd)t=max(t,nextStart);
+      float stop=gap && t<firstEnd ? firstEnd : end;
+      float ds=min(stepSize*(1.+.82*smoothstep(12.,56.,t)),stop-t);
       float d=t+jitter*ds;
       t+=ds;
-      vec3 worldPos=surveyPoint(cameraPosition)+ray*(d/km);
+      vec3 worldPos=eye+ray*(d/km);
       vec3 p=worldPos*km;
       p.y=base+ray.y*d+.5*d*d/earth;
       float h;
-      float rho=density(p,true,h)*4.8*(1.-smoothstep(66.,79.,d));
-      float fog=airDepth*valleyDensity(worldPos)*.41;
+      float fine=fineWeight*(1.-smoothstep(14.,43.,d));
+      float rho=d>=skyRange.x && d<=skyRange.y ? density(p,fine,h)*4.8*(1.-smoothstep(66.,79.,d)) : 0.;
+      float lift;
+      float fog=d>=valley.x && d<=valley.y ? valleyDensity(worldPos,lift)*.58 : 0.;
       float total=rho+fog;
       if(total<.0005)continue;
       float pass=exp(-total*ds);
       if(!extinctionOnly){
-        vec3 source=mist;
+        vec3 source=fog>0. ? mix(mist*.86,litMist,lift) : mist;
         if(rho>.0001){
           vec3 cloud=scatterCloud(p,h,rho/4.8,light,phase,radiance,haze,d);
-          source=mix(mist,cloud,rho/total);
+          source=mix(source,cloud,rho/total);
         }
         air.rgb+=air.a*(1.-pass)*source;
       }

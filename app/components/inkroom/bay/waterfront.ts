@@ -7,6 +7,7 @@ import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
+import { cloudShape } from './cloud-shape'
 import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
@@ -33,8 +34,6 @@ const fragmentShader=`
       vec3 ray=normalize(world);
     #endif
     vec3 col=sky(ray);
-    col=mix(col,col*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
-    col=mix(col,overcast(ray),climate.x);
     // A shallow fog layer gives the horizon the same colour as obscured hills.
     col=bayFog(col,32./max(.045,ray.y),night,climate.y);
     gl_FragColor=vec4(max(vec3(0.),col),1.);
@@ -45,7 +44,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const light=bayDaylight()
   const exterior=new T.Group()
   const drops=fallingRain(exterior,light.uniforms.night)
-  const uniforms={
+  const state={
     ...light.uniforms,
     ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
@@ -58,6 +57,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     weather:{value:cloudNoise()},seconds:{value:0},
     cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
+  const uniforms={...state,shape:{value:cloudShape(state.weather.value)}}
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
@@ -97,6 +97,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
+    uniforms.shape.value.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
     uniforms.litOffices.value.dispose()

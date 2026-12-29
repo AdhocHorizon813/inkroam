@@ -37,6 +37,40 @@
 - 「阅读设置 → 性能 → 城市车流」默认开启。道路来自 `bay/lanes.ts`。引桥与对岸主干道共用四条贯通车道，四条城区街道从 `district.bin` 的沥青截面取样。滨水大道沿海岸线分段，盘山路从整平后的地形取前后轴高度。若更改 Blender 的路面材质编号、路宽或分区，应同步更新车道并运行 `node --experimental-strip-types scripts/check-inkroom-weather.mjs`。
 - `bay/traffic.ts` 按各车道的弧长、速度和初始间距循环运行。车辆固定在各自车道，暂未模拟路口让行、变道和停车。160 米内使用近景模型，远景车身与灯光分批绘制。车灯与昼夜联动，路面光斑由车身坐标投影近似。阅读机位完全隐藏外景后暂停车辆更新，低画质的预渲染江面倒影不随车流更新。
 
+### 江湾体积云
+
+**一片云只生成一份大尺度形状。** `bay/cloud-shape.ts` 从本次进入江湾时生成的 64³ 周期噪声中，构造 192 × 192 × 24 的 RG8 三维纹理。两个通道分别保存尚未应用密度阈值的云量和相对当地云底的高度。水平平铺，垂直钳位，覆盖 0.91 至 3.5 千米的虚拟云层。增加 1.69 MiB 纹理数据，Three.js 在 CPU 端也保留同样大小的数组。只在创建江湾时生成，离开时随天空材质释放。云随风平移并随高度错动，边缘涡流、太阳方向与天气在着色器中实时更新。
+
+**按视线裁剪。** `bay/valley-clouds.ts` 把积云高度区间和山雾所在的纵深、高度区间分别与视线相交。上行视线求弯曲云底的交点，下行视线用保守范围后再检查真实高度。山雾限定在测绘坐标 Z 为 −805 至 −305、Y 为 5 至 84 的区域。两个区间分离时跳过空隙，重叠时按消光系数混合光源并只积分一次。山体、别墅在表面截断，夜间灯晕只取透射率。精度改变步长与阴影采样数，每步消光仍按实际长度计算。
+
+**光照与合成。** 主视线按距离淡出细节。阴影视线沿光源方向按平方距离分布，高档最多查询 6 次大尺度云形，前两次叠加涡流。山雾上缘随日光方向和高度变亮，低处保留环境色。阴天云量会改变体密度，即使完全阴天也保留部分云内散射。天空与山体使用固定的交错梯度噪声，无须维护主视图、镜像机位和玻璃探针各自的历史缓冲。天空与山体精度仍可分开调节，最低精度在掠射角下仍可能有条带或颗粒。
+
+设计参考 [Guerrilla 对体素云、光照采样和空域加速的研究](https://www.guerrilla-games.com/read/nubis-cubed) 及 [Epic 对廉价密度预判的说明](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/Materials/UMaterialExpressionVolumetricAdv-_1/ConservativeDens-?application_version=5.5)。这里采用风场坐标下的形状缓存和解析区间，未构建动态距离场。半分辨率合成需要处理细窄山脊与灯光的深度差，时域重建还要处理镜面、切换机位和按需绘制时的历史失效，因此本轮保留逐像素合成。
+
+#### WebGL2 对照测试
+
+在仓库根目录执行 `npm ci` 后，可用锁文件中的 esbuild 生成独立测试页。只在本机临时目录提供静态文件。
+
+```sh
+mkdir -p tmp/cloud-bench
+npx --no-install esbuild scripts/bench-inkroom-clouds.mjs --bundle --loader:.bin=dataurl --loader:.webp=dataurl --outfile=tmp/cloud-bench/bench.js
+echo '<!doctype html><meta charset=utf-8><title>Running</title><body><script src="bench.js"></script>' > tmp/cloud-bench/index.html
+python3 -m http.server 3999 --bind 127.0.0.1 --directory tmp/cloud-bench
+```
+
+打开 `http://127.0.0.1:3999/?seed=124`。测试页报告四组结果，最后显示天空。控制台可运行 `drawClouds({mode:'ridge', w:480, h:180, pitch:.065, fov:16})` 查看真实地形，或 `drawClouds({mode:'all', w:384, h:192, pitch:.08, level:1})` 检查江湾外景和 25% 精度的实时水面反射。在旧版检出目录中复制同一测试脚本即可对照。确认两次输出的噪声前八字节一致。
+
+以下为 Chromium 156、ANGLE SwiftShader、场景时刻 12:30、风场时间 20 秒的参考结果。每组先绘制一帧预热，再测五帧取中位数，含同步读回一个像素。单位为毫秒。
+
+| 测试 | 原版 a855962 | 仅区间裁剪、调整步长和阴影预算 | 最终版 |
+| --- | ---: | ---: | ---: |
+| 天空 192 × 96，高档 100% | 860.4 | 373.5 | 280.7 |
+| 天空 192 × 96，中档 100% | 477.1 | 209.1 | 179.4 |
+| 天空 192 × 96，低档 25% | 105.2 | 60.0 | 80.9 |
+| 650 测绘单位截断，192 × 80，高档 100% | 584.3 | 296.7 | 264.3 |
+
+截断测试把天空材质的入口换成同一段体积积分，统一视距和背景，排除地形三角形和材质绘制开销。最低档保留了较密的采样以减轻远云断层，代价是比只调整采样预算的版本慢。软件渲染耗时受 CPU 调度影响，不能换算为实体显卡帧率或整个书房的提速。缓存生成、首次上传和着色器编译均不计入上表。
+
 ### 资产再生成
 
 在仓库根目录执行 `D:\Blender\blender.exe -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/art/bay.py`。Blender 4.3 使用 Cycles，支持时选择 OptiX。命令覆盖 `app/components/inkroom/bay/` 中的 `district.bin` 和四张昼夜 WebP。追加 `-- draft` 可在 `tmp/` 生成小样。网页运行无需 Blender。

@@ -3,10 +3,10 @@ import { random } from '../landscape'
 
 // One periodic volume. Pack the broad gradient field, billows and erosion
 // separately so the light march can skip the finest detail.
-export function cloudNoise(){
+export function cloudNoise(seed=Math.floor(Math.random()*0x100000000)){
   const size=64, cells=8
   // Generate once per bay visit. Mountains, sky and reflections share it.
-  const r=random(Math.floor(Math.random()*0x100000000))
+  const r=random(seed)
   const seeds=Float32Array.from({length:cells**3*6},()=>r()-.5)
   const cell=(x:number,y:number,z:number)=>6*((x&7)+8*(y&7)+64*(z&7))
   const voxels=new Uint8Array(size**3*4)
@@ -147,7 +147,12 @@ export const atmosphere=`
     col+=sunlightAt(.15,solar.y)*12.*(1.-smoothstep(.0044,.0051,length(ray-solar)));
     vec3 radiance=cloudLight(lunar);
     col=highClouds(ray,col,radiance+.24*haze);
-    float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
+    float jitter=marchJitter(gl_FragCoord.xy);
     vec4 volume=mountainAir(ray,2500.,haze,jitter,false);
-    return volume.rgb+volume.a*col;
+    vec3 clear=volume.rgb+volume.a*col;
+    clear=mix(clear,clear*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
+    // Keep relief even under full cover, matching the mountain pass.
+    if(climate.x<=0.)return clear;
+    vec3 deck=overcast(ray);
+    return mix(clear,deck*(.75+.25*volume.a)+.25*volume.rgb,climate.x);
   }`

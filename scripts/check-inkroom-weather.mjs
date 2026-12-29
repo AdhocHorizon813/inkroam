@@ -152,9 +152,37 @@ assert.ok(!openFace && faces > 0)
 assert.equal(buildings, 7, 'Missing Skydive buildings')
 for (const id of [40, 41, 42]) assert.ok(materials.has(id), 'Missing glass material ' + id)
 
-// Exercise the baked road widths, the graded mountain and the moving meshes
-// together. A changed Blender export must not silently remove a carriageway.
 const loader = createJiti(import.meta.url)
+// Check the packed texture as sampled by massHeight(), including its
+// vertical end points and the periodic boundary in both wind directions.
+const { cloudNoise } = await loader.import('../app/components/inkroom/bay/atmosphere.ts')
+const { cloudShape } = await loader.import('../app/components/inkroom/bay/cloud-shape.ts')
+const weather = cloudNoise(124)
+const shape = cloudShape(weather)
+assert.equal(shape.format, T.RGFormat)
+assert.equal(shape.wrapS, T.RepeatWrapping)
+assert.equal(shape.wrapT, T.RepeatWrapping)
+assert.equal(shape.wrapR, T.ClampToEdgeWrapping)
+assert.equal(shape.minFilter, T.LinearFilter)
+assert.equal(shape.magFilter, T.LinearFilter)
+const {width, height, depth, data: volume} = shape.image
+assert.equal(volume.byteLength, width * height * depth * 2)
+assert.ok(volume.byteLength <= 2 * 1024 * 1024)
+const stride = width * height * 2
+let dense = 0, empty = 0
+for (let i = 0; i < stride; i += 2) {
+  assert.equal(volume[i + 1], 0)
+  assert.equal(volume[i + 1 + (depth - 1) * stride], 255)
+  for (let j = i + stride; j < volume.length; j += stride) {
+    assert.ok(volume[j + 1] >= volume[j + 1 - stride])
+    if (volume[j] > 175) dense++
+    if (volume[j] < 85) empty++
+  }
+}
+assert.ok(dense > 1000 && empty > 1000)
+assert.deepEqual(cloudShape(weather).image.data, volume)
+console.log('PASS: InkRoom cloud volume, coverage, vertical profile and texture sampling.')
+
 const { retention, catchments } = await loader.import('../app/components/inkroom/bay/puddles.ts')
 // A low outlet between the basin and the drain sets the spill level.
 const basin = new Uint8Array(49).fill(18)
@@ -263,11 +291,24 @@ assert.deepEqual(loadDays('{"2026-12-27":{"read":1,"focus":2}}'),{})
 assert.equal(monthCells(new Date(2028,1,1)).filter(Boolean).length,29)
 assert.equal(monthCells(new Date(2027,1,1))[0],'2027-02-01')
 console.log('PASS: InkRoom clock, room finishes, midnight focus split and leap month calendar.')
+// Exercise the baked road widths, the graded mountain and the moving meshes
+// together. A changed Blender export must not silently remove a carriageway.
 const { hinterland } = await loader.import('../app/components/inkroom/bay/highlands.ts')
 const { trafficLanes } = await loader.import('../app/components/inkroom/bay/lanes.ts')
 const { traffic } = await loader.import('../app/components/inkroom/bay/traffic.ts')
 const model = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
-const mountain = hinterland(new T.Group(), {})
+const hills = new T.Group()
+const mountainPrecision = {value: .5}
+const mountain = hinterland(hills, {shape: {value: shape}, weather: {value: weather},
+  cloudPrecision: {value: 1}, mountainPrecision})
+const volumePasses = hills.children.filter(m => m.material?.uniforms?.shape)
+assert.ok(volumePasses.some(m => m.isPoints) && volumePasses.some(m => m.isInstancedMesh))
+for (const mesh of volumePasses) {
+  const uniforms = mesh.material.uniforms
+  assert.equal(uniforms.shape.value, shape)
+  assert.equal(uniforms.weather.value, weather)
+  assert.equal(uniforms.cloudPrecision, mountainPrecision)
+}
 const lanes = trafficLanes(model, mountain)
 assert.equal(lanes.length, 18)
 assert.equal(lanes.filter(lane => lane.surface).length, 2)
