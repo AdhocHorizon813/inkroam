@@ -3,10 +3,10 @@ import { random } from '../landscape'
 
 // One periodic volume. Pack the broad gradient field, billows and erosion
 // separately so the light march can skip the finest detail.
-export function cloudNoise(){
+export function cloudNoise(seed=Math.floor(Math.random()*0x100000000)){
   const size=64, cells=8
   // Generate once per bay visit. Mountains, sky and reflections share it.
-  const r=random(Math.floor(Math.random()*0x100000000))
+  const r=random(seed)
   const seeds=Float32Array.from({length:cells**3*6},()=>r()-.5)
   const cell=(x:number,y:number,z:number)=>6*((x&7)+8*(y&7)+64*(z&7))
   const voxels=new Uint8Array(size**3*4)
@@ -47,7 +47,7 @@ export function cloudNoise(){
 
 // Distances above the bay are in km. The hall, water and floor reflection
 // cameras all look into the same distant atmosphere by world direction.
-export const atmosphere=`
+export const clearAtmosphere=`
   const vec3 betaR=vec3(.0058,.0135,.0331);
   const vec3 betaM=vec3(.0048);
   const vec3 ozone=vec3(.00065,.00188,.000085);
@@ -92,12 +92,24 @@ export const atmosphere=`
     float facing=clamp(.5+.5*mu,0.,1.);
     day+=twilight*dusk*(.23+.83*facing*facing);
     day+=horizon*(1.-night)*exp(-y*8.)*pow(facing,3.)*.22;
+    // Keep the humid horizon pale while deepening the open summer sky.
+    float summer=cumulus*smoothstep(.08,.55,solar.y)*(1.-climate.x);
+    day*=mix(vec3(1.),vec3(.28,.79,1.02),summer*smoothstep(.035,.55,y));
+    day+=summer*vec3(.14,.155,.16)*exp(-y*6.);
     // Light scattered back by the humid air over the harbour.
     float port=smoothstep(.25,.91,-ray.z);
     vec3 cityGlow=mix(vec3(.0015,.004,.015),vec3(.034,.048,.105),exp(-y*16.));
     cityGlow+=port*exp(-y*5.6)*(vec3(.010,.009,.027)+vec3(.105,.079,.165)*dusk);
     return mix(day,cityGlow,night);
   }
+`
+export const atmosphere=`
+  ${clearAtmosphere}
+  #ifndef SKY_PROBE
+    uniform sampler2D cloudBuffer;
+    uniform vec2 cloudScreen;
+    uniform bool useCloudBuffer;
+  #endif
   vec3 highClouds(vec3 ray,vec3 air,vec3 tint){
     // Intersect a horizontal ice layer. Straight wind streaks converge
     // towards the horizon without wrapping around the observer.
@@ -129,7 +141,7 @@ export const atmosphere=`
     fibers+=.20*(noise(wind*vec2(28.,102.))-.5)*(1.-smoothstep(.004,.015,footprint));
     float veil=smoothstep(.40,.78,.34*tuft+.21*plume+.27*billow+.18*fibers);
     float opacity=patchiness*veil*(.12+.35*fibers)*fade;
-    return mix(air,tint,opacity);
+    return mix(air,tint,opacity*(1.-.68*cumulus));
   }
 
   vec3 sky(vec3 ray){
@@ -147,7 +159,21 @@ export const atmosphere=`
     col+=sunlightAt(.15,solar.y)*12.*(1.-smoothstep(.0044,.0051,length(ray-solar)));
     vec3 radiance=cloudLight(lunar);
     col=highClouds(ray,col,radiance+.24*haze);
-    float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
-    vec4 volume=mountainAir(ray,2500.,haze,jitter,false);
-    return volume.rgb+volume.a*col;
+    float jitter=marchJitter(gl_FragCoord.xy);
+    vec4 volume;
+    #ifndef SKY_PROBE
+      if(useCloudBuffer){
+        volume=textureLod(cloudBuffer,gl_FragCoord.xy/cloudScreen,0.);
+        volume.rgb*=volume.rgb;
+      }else
+    #endif
+    {
+      volume=mountainAir(ray,2500.,haze,jitter,false);
+    }
+    vec3 clear=volume.rgb+volume.a*col;
+    clear=mix(clear,clear*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
+    // Keep relief even under full cover, matching the mountain pass.
+    if(climate.x<=0.)return clear;
+    vec3 deck=overcast(ray);
+    return mix(clear,deck*(.75+.25*volume.a)+.25*volume.rgb,climate.x*(1.-.72*convection.x));
   }`

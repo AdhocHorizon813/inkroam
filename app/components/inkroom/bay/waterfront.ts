@@ -7,6 +7,10 @@ import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
+import { cloudHistory } from './cloud-history'
+import { cloudShape } from './cloud-shape'
+import { stormShape } from './storm-shape'
+import { cumulusShape } from './cumulus'
 import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
@@ -33,8 +37,6 @@ const fragmentShader=`
       vec3 ray=normalize(world);
     #endif
     vec3 col=sky(ray);
-    col=mix(col,col*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
-    col=mix(col,overcast(ray),climate.x);
     // A shallow fog layer gives the horizon the same colour as obscured hills.
     col=bayFog(col,32./max(.045,ray.y),night,climate.y);
     gl_FragColor=vec4(max(vec3(0.),col),1.);
@@ -45,24 +47,28 @@ export function waterfront(group:T.Group,shore:Shore) {
   const light=bayDaylight()
   const exterior=new T.Group()
   const drops=fallingRain(exterior,light.uniforms.night)
-  const uniforms={
+  const state={
     ...light.uniforms,
     ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
+    convection:{value:new T.Vector3()},
+    cumulus:{value:0},cumulusField:{value:null as T.Data3DTexture|null},
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
-    weather:{value:cloudNoise()},seconds:{value:0},
+    weather:{value:cloudNoise()},stormField:{value:null as T.Data3DTexture|null},seconds:{value:0},
     cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
+  const uniforms={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
+  const history=cloudHistory(uniforms)
   const panel=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
-    uniforms,fragmentShader,side:T.BackSide,depthWrite:false,
+    uniforms:{...uniforms,...history.uniforms},fragmentShader,side:T.BackSide,depthWrite:false,
     vertexShader:`
       varying vec3 world;
       void main(){
@@ -71,6 +77,7 @@ export function waterfront(group:T.Group,shore:Shore) {
         gl_Position=clip.xyww;
       }`,
   }))
+  panel.onBeforeRender=(_renderer,_scene,camera)=>history.select(camera)
   panel.frustumCulled=false
   panel.renderOrder=2
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night,uniforms.climate)
@@ -84,7 +91,15 @@ export function waterfront(group:T.Group,shore:Shore) {
   // x = water remaining on the panes, y = rate of new impacts, z = time.
   const glass=new T.Vector3()
   function updateWeather(ms:number){
-    const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
+    const {cover,fog,rain,snow,wet,frost,glass:film,cumulus,convection,thunder}=cycle.sample(ms)
+    if(cumulus>0 && !uniforms.cumulusField.value){
+      uniforms.cumulusField.value=cumulusShape(Math.floor(state.cloudOffset.value.y*0x8000000))
+    }
+    uniforms.cumulus.value=cumulus
+    if(convection>0 && !uniforms.stormField.value){
+      uniforms.stormField.value=stormShape(Math.floor(state.cloudOffset.value.x*0x8000000))
+    }
+    uniforms.convection.value.set(convection,thunder,0)
     const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
     nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
     uniforms.climate.value.set(cover,fog,water*(1-frost),frost)
@@ -97,6 +112,10 @@ export function waterfront(group:T.Group,shore:Shore) {
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
+    history.dispose()
+    uniforms.shape.value.dispose()
+    uniforms.stormField.value?.dispose()
+    uniforms.cumulusField.value?.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
     uniforms.litOffices.value.dispose()
@@ -159,11 +178,13 @@ export function waterfront(group:T.Group,shore:Shore) {
       return changing?'light':'surface'
     },
     radiance:uniforms.litOffices.value,
+    prepareClouds:history.update,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
       drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
+      history.update(renderer,camera)
       probe.update(renderer)
       streets.update(renderer,camera)
       if(key.shadow.needsUpdate)renderer.shadowMap.needsUpdate=true
@@ -215,6 +236,10 @@ export function waterfront(group:T.Group,shore:Shore) {
     move(seconds:number,read:number){
       exterior.visible=read<1
       uniforms.seconds.value=seconds
+      // Soft, local sheet lightning. Reduced motion holds seconds at zero.
+      const cell=uniforms.convection.value
+      const phase=seconds%17
+      cell.z=cell.y*(Math.exp(-((phase-5.4)**2)/.078)+.62*Math.exp(-((phase-14.1)**2)/.16))
       glass.z=seconds
       celebrate(seconds,uniforms.night.value,uniforms.climate.value.y,holiday && sky.festivals,midnight && sky.fireworks)
       sail(seconds,uniforms.night.value)

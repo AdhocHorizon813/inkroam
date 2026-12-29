@@ -1,5 +1,6 @@
 export const weatherLabels={
   blue:'蓝调时刻',cloudy:'阴天',rain:'雨天',fog:'雾天',snow:'雪天',
+  cumulus:'夏日积云',cumulonimbus:'夏日积雨云',thunderhead:'雷暴云',
   clearingRain:'雨后初晴',clearingSnow:'雪后初晴',
   air:'大气效果',linked:'环境光照联动',
 }
@@ -64,6 +65,8 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
     mountainPrecision:precision(saved?.mountainPrecision===undefined ? saved?.cloudPrecision : saved.mountainPrecision),
     riverPrecision:precision(saved?.riverPrecision),
     blue:saved?.blue===true,cloudy:saved?.cloudy===true,fog:saved?.fog===true,
+    cumulus:saved?.cumulus===true && !saved.cumulonimbus && !saved.thunderhead && !saved.snow && !saved.clearingSnow,
+    cumulonimbus:saved?.cumulonimbus===true && !saved?.thunderhead,thunderhead:saved?.thunderhead===true,
     rain:saved?.rain===true,snow:saved?.snow===true,
     clearingRain:saved?.clearingRain===true,clearingSnow:saved?.clearingSnow===true,
     air:saved?.air!==false,linked:saved?.linked!==false,
@@ -73,6 +76,10 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
 export function toggleEffect(state:Conditions,key:Effect){
   const enabled=!state[key]
   if(enabled){
+    if(key==='cumulus'||key==='cumulonimbus'||key==='thunderhead'){
+      state.cumulus=state.cumulonimbus=state.thunderhead=state.snow=state.clearingSnow=false
+    }
+    if(key==='snow'||key==='clearingSnow')state.cumulus=state.cumulonimbus=state.thunderhead=false
     if(key==='rain'||key==='snow'||key==='clearingRain'||key==='clearingSnow'){
       state.rain=state.snow=state.clearingRain=state.clearingSnow=false
       if(key==='clearingRain'||key==='clearingSnow')state.cloudy=false

@@ -129,13 +129,14 @@ const fragmentShader=`
     float snow=climate.w*smoothstep(.53,.91,n.y);
     foliage=mix(foliage,skyLight*vec3(.73,.83,.96)*(.82-.73*night),snow*.89);
     vec3 col=mix(foliage,air,airDepth*clamp(veil+mist,0.,.94));
-    float jitter=.5+.12*(hash(floor(gl_FragCoord.xy))-.5);
+    float jitter=marchJitter(gl_FragCoord.xy);
     vec3 ray=(world-surveyPoint(cameraPosition))/dist;
-    vec4 cloud=mountainAir(ray,dist,air,jitter,false);
+    vec4 cloud=vec4(0.,0.,0.,1.);
+    if(dist*climate.y<7.)cloud=mountainAir(ray,dist,air,jitter,false);
     // Alpha stores transmittance. Tint only the light scattered between
     // the eye and the ridge, leaving unobscured terrain and snow intact.
     if(climate.x>0. && cloud.a<1.)
-      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),climate.x);
+      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),.75*climate.x*(1.-.72*convection.x));
     gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
     #include <colorspace_fragment>
   }`
@@ -189,6 +190,7 @@ export function hinterland(group:T.Group,state:BayWeather){
       fragmentShader,
     })
     if(south){
+      state.valleyHeights.value=heights
       const buildings=new T.ShaderMaterial({
         defines:{VILLAS:1},uniforms:material.uniforms,fragmentShader,
         vertexShader:`
