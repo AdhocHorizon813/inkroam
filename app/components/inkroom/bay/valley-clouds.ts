@@ -49,10 +49,22 @@ export const cloudDeck=`
     p3+=dot(p3,p3.yzx+33.33);
     return fract((p3.x+p3.y)*p3.z);
   }
+  // A lattice corner must have the same value from all four cells.
+  // Keep the neighbour offsets and permutation in integer arithmetic:
+  // rounding a float hash just across fract() can flip a corner by 1.
+  float cloudCorner(highp ivec2 cell){
+    highp uvec2 p=uvec2(cell);
+    highp uint state=p.x*747796405u+p.y*2891336453u+277803737u;
+    highp uint word=((state>>((state>>28u)+4u))^state)*277803737u;
+    return float((word^(word>>22u))>>8u)*(1./16777216.);
+  }
   float noise(vec2 p){
-    vec2 f=fract(p),i=floor(p);
+    highp ivec2 i=ivec2(floor(p));
+    vec2 f=fract(p);
     f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+    float a=mix(cloudCorner(i),cloudCorner(i+ivec2(1,0)),f.x);
+    float b=mix(cloudCorner(i+ivec2(0,1)),cloudCorner(i+ivec2(1,1)),f.x);
+    return mix(a,b,f.y);
   }
   // Interleaved gradient noise keeps neighbours out of phase without
   // frame history. In particular, a stationary reading view never crawls.
