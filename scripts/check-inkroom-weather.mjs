@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createJiti } from 'jiti'
 import * as T from 'three'
 import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect, shadowResolution, shadowSizes } from '../app/components/inkroom/bay/conditions.ts'
-import { weatherAt, weatherCycle, rainHistory } from '../app/components/inkroom/bay/weather.ts'
+import { weatherAt, weatherCycle, rainHistory, summerLowering } from '../app/components/inkroom/bay/weather.ts'
 import { jacketStyle, publicShelf, shelfLayout } from '../app/components/inkroom/bay/catalogue.ts'
 
 const entries = [
@@ -47,7 +47,16 @@ assert.deepEqual(conditions(JSON.parse(JSON.stringify(saved))), saved)
 const winter = Date.UTC(2026, 11, 18)
 const summer = Date.UTC(2026, 6, 18)
 const fair = conditions({cumulus:true})
+assert.equal(fair.rainLowClouds,false)
+assert.equal(summerLowering(1,fair.rainLowClouds),summerLowering(0))
+toggleEffect(fair,'rainLowClouds')
+assert.ok(fair.rainLowClouds && fair.cumulus && !fair.rain)
+assert.ok(conditions({autoWeather:true,rainLowClouds:true}).rainLowClouds)
+assert.equal(fair.creamyClouds,false)
+toggleEffect(fair,'creamyClouds')
+assert.ok(fair.creamyClouds && fair.cumulus)
 assert.deepEqual(conditions(JSON.parse(JSON.stringify(fair))),fair)
+assert.ok(conditions({autoWeather:true,creamyClouds:true}).creamyClouds)
 for(const effect of ['cumulonimbus','thunderhead','snow','clearingSnow']){
   toggleEffect(fair,effect)
   assert.equal(fair.cumulus,false)
@@ -55,7 +64,10 @@ for(const effect of ['cumulonimbus','thunderhead','snow','clearingSnow']){
   assert.equal(fair[effect],false)
 }
 const fronts = Array.from({length:24},(_,slot)=>summer+slot*600000)
-const sunnyFront = fronts.find(ms=>weatherAt(ms+200000).frame.cumulus===1)
+const sunnyFront = fronts.find(ms=>{
+  const {cumulus,rain,convection}=weatherAt(ms+200000).frame
+  return cumulus===1 && rain===0 && convection===0
+})
 assert.ok(sunnyFront)
 assert.equal(weatherAt(sunnyFront).frame.cumulus,0)
 assert.equal(weatherAt(sunnyFront+599999).frame.cumulus,0)
@@ -63,7 +75,15 @@ for(let t=0;t<600000;t+=5000){
   const frame=weatherAt(sunnyFront+t).frame
   assert.equal(frame.rain+frame.thunder+frame.convection,0)
 }
-assert.ok(fronts.some(ms=>weatherAt(ms+200000).frame.thunder>0))
+const growing=fronts.find(ms=>weatherAt(ms+200000).frame.thunder>0)
+assert.ok(growing)
+const early=weatherAt(growing+60000).frame
+assert.ok(early.cumulus>0 && early.convection>0 && early.convection<1)
+const shower=weatherAt(growing+200000).frame
+assert.ok(shower.cumulus===1 && shower.rain>0)
+assert.ok(summerLowering(0)>0 && summerLowering(1,true)<1)
+for(let i=1;i<intensities.length;i++)
+  assert.ok(summerLowering(intensities[i].rate,true)>summerLowering(intensities[i-1].rate,true))
 const seen = new Set()
 for (let slot = 0; slot < 24; slot++) {
   const start = winter + slot * 600000
@@ -174,6 +194,27 @@ assert.equal(buildings, 7, 'Missing Skydive buildings')
 for (const id of [40, 41, 42]) assert.ok(materials.has(id), 'Missing glass material ' + id)
 
 const loader = createJiti(import.meta.url)
+// A floor crossing the near plane only reads the lower half of the
+// mirror, plus blur padding. Looking up should reject it altogether.
+const { reflectionBand } = await loader.import('../app/components/inkroom/bay/reflection-band.ts')
+const mirrorPlane=new T.Mesh(new T.PlaneGeometry(30,60))
+mirrorPlane.rotation.x=-Math.PI/2
+mirrorPlane.updateMatrixWorld()
+const mirrorEye=new T.PerspectiveCamera(60,2,.1,1000)
+mirrorEye.position.y=2
+mirrorEye.updateMatrixWorld()
+const mirrorTarget=new T.WebGLRenderTarget(1000,500)
+const band=reflectionBand(mirrorPlane,mirrorTarget)
+assert.ok(band(mirrorEye,.18))
+assert.ok(mirrorTarget.scissorTest && mirrorTarget.scissor.y===0)
+assert.ok(mirrorTarget.scissor.w>300 && mirrorTarget.scissor.w<350)
+mirrorEye.rotation.x=1
+mirrorEye.updateMatrixWorld()
+assert.equal(band(mirrorEye,.18),false)
+mirrorTarget.dispose()
+mirrorPlane.geometry.dispose()
+mirrorPlane.material.dispose()
+
 // Check the packed texture as sampled by massHeight(), including its
 // vertical end points and the periodic boundary in both wind directions.
 const { cloudNoise } = await loader.import('../app/components/inkroom/bay/atmosphere.ts')
@@ -207,15 +248,16 @@ console.log('PASS: InkRoom cloud volume, coverage, vertical profile and texture 
 const { stormShape } = await loader.import('../app/components/inkroom/bay/storm-shape.ts')
 const storm = stormShape(124)
 const { width: sx, height: sy, depth: sz, data: field } = storm.image
-assert.equal(storm.format, T.RGFormat)
-assert.equal(field.byteLength, 576 * 1024)
+assert.equal(storm.format, T.RGBAFormat)
+assert.equal(field.byteLength, 1152 * 1024)
 assert.deepEqual(stormShape(124).image.data, field)
 assert.notDeepEqual(stormShape(125).image.data, field)
 let sheltered = 0
 for (let z=0; z<sz; z++) for (let x=0; x<sx; x++) {
   let above = 255
   for (let y=sy-1; y>=0; y--) {
-    const i = 2*((z*sy+y)*sx+x)
+    const i = 4*((z*sy+y)*sx+x)
+    assert.ok(field[i]>=field[i+2] && field[i+1]<=field[i+3])
     if (!x || !z || x===sx-1 || z===sz-1) assert.ok(field[i]<66, 'Storm touches lateral boundary')
     assert.ok(field[i+1] <= above, 'Skylight should diminish under the canopy')
     above = field[i+1]
@@ -226,8 +268,16 @@ assert.ok(sheltered>1000)
 storm.dispose()
 console.log('PASS: InkRoom storm relief, seeded variation and skylight.')
 
-const { cumulusShape } = await loader.import('../app/components/inkroom/bay/cumulus.ts')
-const fairTile = cumulusShape(124)
+const { cumulusShape, summerAtlas } = await loader.import('../app/components/inkroom/bay/cumulus.ts')
+const banks=[]
+const fairTile = cumulusShape(124,banks)
+const atlas=summerAtlas(fairTile,124,banks)
+const relief=fairTile.image.data, map=atlas.image.data
+assert.ok(map.some((v,i)=>i%4===0 && v>8))
+for(let i=0;i<relief.length;i+=2){
+  if(relief[i]>=87)assert.equal(map[4*((i/2)%(192*192))],0)
+}
+atlas.dispose()
 assert.equal(fairTile.wrapS,T.RepeatWrapping)
 assert.equal(fairTile.wrapT,T.RepeatWrapping)
 assert.equal(fairTile.wrapR,T.ClampToEdgeWrapping)
@@ -247,7 +297,7 @@ const { bayDaylight } = await loader.import('../app/components/inkroom/bay/dayli
 const daylight = bayDaylight()
 daylight.time(750)
 const skyState = {
-  ...daylight.uniforms, cumulus: {value: 0}, convection: {value: new T.Vector3()}, airDepth: {value: 1}, climate: {value: new T.Vector4()},
+  ...daylight.uniforms, summerDrop:{value:summerLowering(0)}, creamyClouds:{value:false}, cumulus: {value: 0}, convection: {value: new T.Vector3()}, airDepth: {value: 1}, climate: {value: new T.Vector4()},
   detail: {value: 0}, cloudPrecision: {value: .25}, seconds: {value: 20},
 }
 const history = cloudHistory(skyState)
@@ -261,7 +311,10 @@ const renderer = {
   getRenderTarget() { return bound },
   setRenderTarget(target) { bound = target },
   render(quad) {
-    const { previousCloud, elapsed } = quad.material.uniforms
+    const { previousCloud, previousDepth, elapsed } = quad.material.uniforms
+    assert.equal(bound.textures[1].format,T.RedFormat)
+    assert.equal(!!previousCloud.value,!!previousDepth.value)
+    assert.notEqual(previousDepth.value,bound.textures[1])
     assert.notEqual(previousCloud.value, bound.texture)
     passes.push({ source: previousCloud.value, target: bound.texture, dt: elapsed.value })
   },
@@ -286,6 +339,9 @@ assert.ok(second.dt > 0)
 nextCloudFrame(0)
 assert.equal(passes.length, 2)
 assert.equal(nextCloudFrame().target, first.target)
+skyState.creamyClouds.value=true
+assert.equal(nextCloudFrame(0).source,null)
+assert.ok(nextCloudFrame().source)
 mainEye.rotation.y += .7
 assert.equal(nextCloudFrame().source, null)
 mainEye.position.x += 200
@@ -309,6 +365,8 @@ assert.equal(nextCloudFrame().source, null)
 skyState.cumulus.value = 1
 assert.equal(nextCloudFrame(0).source, null)
 assert.ok(nextCloudFrame().source)
+skyState.summerDrop.value=summerLowering(1,true)
+assert.equal(nextCloudFrame().source,null)
 skyState.cumulus.value = 0
 assert.equal(nextCloudFrame().source, null)
 skyState.convection.value.set(1,1,0)

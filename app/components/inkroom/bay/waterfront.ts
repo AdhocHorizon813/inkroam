@@ -2,7 +2,7 @@ import * as T from 'three'
 import { conditions, type Conditions } from './conditions'
 import { precipitation } from './precipitation'
 import { fallingRain } from './rainfall'
-import { weatherCycle, rainHistory } from './weather'
+import { weatherCycle, rainHistory, summerLowering } from './weather'
 import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
@@ -10,8 +10,8 @@ import { atmosphere, cloudNoise } from './atmosphere'
 import { cloudHistory } from './cloud-history'
 import { cloudShape } from './cloud-shape'
 import { stormShape } from './storm-shape'
-import { cumulusShape } from './cumulus'
-import { cloudDeck, valleyClouds } from './valley-clouds'
+import { cumulusShape, summerAtlas, type CloudBank } from './cumulus'
+import { cloudDeck, valleyClouds, selectClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
 import { traffic } from './traffic'
@@ -55,6 +55,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     convection:{value:new T.Vector3()},
+    summerDrop:{value:summerLowering(0)},creamyClouds:{value:false},summerMap:{value:null as T.DataTexture|null},
     cumulus:{value:0},cumulusField:{value:null as T.Data3DTexture|null},
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
@@ -67,8 +68,11 @@ export function waterfront(group:T.Group,shore:Shore) {
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
   const history=cloudHistory(uniforms)
+  // Mirror cameras render recursively. Never change the shared weather
+  // uniforms, since terrain and the temporal pass also consume them.
+  const skyPrecision={value:1}
   const panel=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
-    uniforms:{...uniforms,...history.uniforms},fragmentShader,side:T.BackSide,depthWrite:false,
+    uniforms:{...uniforms,...history.uniforms,cloudPrecision:skyPrecision},fragmentShader,side:T.BackSide,depthWrite:false,
     vertexShader:`
       varying vec3 world;
       void main(){
@@ -77,7 +81,13 @@ export function waterfront(group:T.Group,shore:Shore) {
         gl_Position=clip.xyww;
       }`,
   }))
-  panel.onBeforeRender=(_renderer,_scene,camera)=>history.select(camera)
+  const skyMaterial=panel.material
+  panel.onBeforeRender=(_renderer,_scene,camera)=>{
+    history.select(camera)
+    const budget=camera.userData.inkroomFloorReflection?.25:
+      camera.userData.inkroomRiverReflection?uniforms.riverPrecision.value:1
+    skyPrecision.value=Math.min(uniforms.cloudPrecision.value,budget)
+  }
   panel.frustumCulled=false
   panel.renderOrder=2
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night,uniforms.climate)
@@ -93,13 +103,18 @@ export function waterfront(group:T.Group,shore:Shore) {
   function updateWeather(ms:number){
     const {cover,fog,rain,snow,wet,frost,glass:film,cumulus,convection,thunder}=cycle.sample(ms)
     if(cumulus>0 && !uniforms.cumulusField.value){
-      uniforms.cumulusField.value=cumulusShape(Math.floor(state.cloudOffset.value.y*0x8000000))
+      const seed=Math.floor(state.cloudOffset.value.y*0x8000000)
+      const banks:CloudBank[]=[]
+      uniforms.cumulusField.value=cumulusShape(seed,banks)
+      uniforms.summerMap.value=summerAtlas(uniforms.cumulusField.value,seed,banks)
     }
     uniforms.cumulus.value=cumulus
+    uniforms.summerDrop.value=summerLowering(rain,sky.rainLowClouds)
     if(convection>0 && !uniforms.stormField.value){
       uniforms.stormField.value=stormShape(Math.floor(state.cloudOffset.value.x*0x8000000))
     }
     uniforms.convection.value.set(convection,thunder,0)
+    selectClouds(skyMaterial,uniforms)
     const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
     nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
     uniforms.climate.value.set(cover,fog,water*(1-frost),frost)
@@ -116,6 +131,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     uniforms.shape.value.dispose()
     uniforms.stormField.value?.dispose()
     uniforms.cumulusField.value?.dispose()
+    uniforms.summerMap.value?.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
     uniforms.litOffices.value.dispose()
@@ -208,6 +224,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.puddleReflections.value=sky.reflections
       key.shadow.radius=sky.softShadows?1.8:.25
       streets.soften(sky.softShadows)
+      uniforms.creamyClouds.value=sky.creamyClouds
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0
       uniforms.linked.value=sky.linked?1:0

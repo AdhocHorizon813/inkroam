@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { bankZ, eyeY, eyeZ, surveyScale, waterLevel } from './survey'
-import type { BayWeather } from './valley-clouds'
+import { selectClouds, type BayWeather } from './valley-clouds'
 
 // A single hemispherical sky capture shared by the main, river and floor
 // cameras. The probe looks out from the centre of the waterfront offices.
@@ -9,7 +9,7 @@ export function skyProbe(state:BayWeather,fragmentShader:string){
   const camera=new T.OrthographicCamera()
   camera.position.set(0,eyeY+(waterLevel+13-eyeY)*surveyScale,eyeZ+(bankZ-34-eyeZ)*surveyScale)
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-    uniforms:{...state,detail:{value:0}},
+    uniforms:{...state,detail:{value:0},cloudPrecision:{value:.25}},
     vertexShader:`
       varying vec3 world;
       void main(){
@@ -20,13 +20,17 @@ export function skyProbe(state:BayWeather,fragmentShader:string){
     depthTest:false,depthWrite:false,
   }))
   quad.frustumCulled=false
-  let last=-Infinity,sunY=-2,sunX=-2
+  let last=-Infinity,sunY=-2,sunX=-2,flash=0
   return {
     texture:target.texture,
     invalidate(){last=-Infinity},
     update(renderer:T.WebGLRenderer){
       const now=state.seconds.value, sun=state.solar.value
-      if(Math.abs(now-last)<.18 && Math.abs(sunY-sun.y)+Math.abs(sunX-sun.x)<.003)return
+      const strike=state.convection.value.z
+      if(Math.abs(now-last)<.18 && Math.abs(sunY-sun.y)+Math.abs(sunX-sun.x)<.003 &&
+        Math.abs(strike-flash)<.19)return
+      flash=strike
+      selectClouds(quad.material,state)
       last=now;sunY=sun.y;sunX=sun.x
       const previous=renderer.getRenderTarget()
       renderer.setRenderTarget(target)
@@ -73,7 +77,6 @@ export function roofMap(records:Int16Array,palette:number[]){
 
 export const glazingGLSL=`
   uniform sampler2D skyCapture,roofs;
-  uniform float detail;
   float roomSeed(vec2 cell){
     vec3 p=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
     p+=dot(p,p.yzx+19.19);

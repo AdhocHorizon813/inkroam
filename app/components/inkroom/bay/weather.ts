@@ -12,6 +12,13 @@ function smooth(a:number,b:number,x:number){
   return u*u*(3-2*u)
 }
 
+// Heights are virtual kilometres in the volume pass. Keep the base
+// above the river even in a downpour, but within the upper city blocks.
+export function summerLowering(rain:number,rainLowClouds=false){
+  const extra=rainLowClouds ? .45*Math.sqrt(Math.max(0,Math.min(1,rain))) : 0
+  return .31+extra
+}
+
 // Local season, not a forecast. Each ten-minute front is reproducible
 // after closing the room. Both ends are dry so there is no boundary pop.
 export function weatherAt(ms:number){
@@ -43,13 +50,16 @@ export function weatherAt(ms:number){
   const convection=summer && seed<.73 ? smooth(15,peak-60,t)*(1-smooth(peak+105,525,t)) : 0
   const thunder=summer && seed<.38 ? smooth(peak-92,peak,t)*(1-smooth(peak+60,peak+134,t)) : 0
   const frame:WeatherFrame={
-    cumulus:0,convection,thunder,
+    // Keep the same wind tile under the anvil through the shower.
+    // Do not swap back to the ordinary deck as soon as rain begins.
+    cumulus:summer && seed<.51 ? smooth(3,52,t)*(1-smooth(peak+144,520,t)):0,
+    convection,thunder,
     cover:clouds*(mist?.74:snowing?.87:.94),fog:fog*.008,
     rain:snowing?0:water,snow:snowing?water:0,
     wet:snowing?0:residue,frost:snowing?residue:0,
     glass:snowing||mist?0:smooth(peak-74,peak-12,t)*(1-smooth(peak+75,peak+205,t)),
   }
-  const label=thunder>.48 ? '雷暴云' : convection>.48 && water<=.03 ? '积雨云' : water>.03 ? (snowing?'飘雪':water>.66?'阵雨':'小雨')
+  const label=frame.cumulus>.38 && convection<.48 && water<=.03 ? '夏日积云' : thunder>.48 ? '雷暴云' : convection>.48 && water<=.03 ? '积雨云' : water>.03 ? (snowing?'飘雪':water>.66?'阵雨':'小雨')
     :fog>.5?'雾天':residue>.04?(snowing?'雪后初晴':'雨后初晴'):frame.cover>.55?'阴天':frame.cover>.12?'多云':'晴天'
   return {frame,label}
 }

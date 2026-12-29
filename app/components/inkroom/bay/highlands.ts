@@ -150,14 +150,15 @@ export function hinterland(group:T.Group,state:BayWeather){
     const cols=south?960:410,rows=south?376:188
     const grid=new T.PlaneGeometry(1840,870,cols,rows)
     const p=grid.getAttribute('position')
-    const data=new Uint8Array(p.count)
+    const channels=south?4:1
+    const data=new Uint8Array(p.count*channels)
     for(let i=0;i<p.count;i++){
       const x=p.getX(i)*side,inland=435-p.getY(i)
       const shore=south?lerp(shoreline(x),bankZ,smoothstep(inland,0,64)):nearZ
       const h=elevation(x,inland,south)
       p.setXYZ(i,x,waterLevel+.54+h,shore+side*inland)
     }
-    const heights=new T.DataTexture(data,cols+1,rows+1,T.RedFormat)
+    const heights=new T.DataTexture(data,cols+1,rows+1,south?T.RGBAFormat:T.RedFormat)
     heights.minFilter=heights.magFilter=T.LinearFilter
     heights.needsUpdate=true
     const material=new T.ShaderMaterial({
@@ -219,7 +220,18 @@ export function hinterland(group:T.Group,state:BayWeather){
     grid.computeVertexNormals()
     for(let i=0;i<p.count;i++){
       const h=p.getY(i)-waterLevel-.54
-      data[i]=Math.round(255*T.MathUtils.clamp(h/112,0,1))
+      data[i*channels]=Math.round(255*T.MathUtils.clamp(h/112,0,1))
+      if(south){
+        // Central differences over ~150 m on either side smooth road
+        // cuts. Both atlas axes run opposite to the world axes.
+        const x=i%(cols+1),z=Math.floor(i/(cols+1))
+        const west=p.getY(i+Math.min(cols-x,8)),east=p.getY(i-Math.min(x,8))
+        const southY=p.getY(i+Math.min(rows-z,7)*(cols+1)),north=p.getY(i-Math.min(z,7)*(cols+1))
+        const pack=(v:number)=>Math.round(255*T.MathUtils.clamp(.5+.5*v,0,1))
+        data[4*i+1]=pack((east-west)*cols/(16*1840))
+        data[4*i+2]=pack((north-southY)*rows/(14*870))
+        data[4*i+3]=pack(((west+east+north+southY)*.25-p.getY(i))/6)
+      }
     }
     material.side=T.DoubleSide
     const mesh=new T.Mesh(grid,material)

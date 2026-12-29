@@ -1,6 +1,7 @@
 // Optional browser benchmark. Bundle as described in docs/inkroom-bay.md.
 // Import the actual scene so sky, terrain, lights and mirrors use production shaders.
 import * as T from 'three'
+import { selectClouds } from '../app/components/inkroom/bay/valley-clouds'
 import { waterfront } from '../app/components/inkroom/bay/waterfront'
 import { loadShore } from '../app/components/inkroom/bay/shore'
 import { conditions } from '../app/components/inkroom/bay/conditions'
@@ -36,7 +37,7 @@ async function benchmark(seed) {
   const meshes = []
   scene.traverse(m => {
     if (!m.material) return
-    const volume = [m.material.vertexShader, m.material.fragmentShader].some(s => s?.includes('mountainAir('))
+    const volume = !m.material.defines?.CITY_CLOUDS && [m.material.vertexShader, m.material.fragmentShader].some(s => s?.includes('mountainAir('))
     meshes.push({ m, visible: m.visible, volume })
   })
   const px = new Uint8Array(4)
@@ -53,6 +54,7 @@ async function benchmark(seed) {
     bay.conditions(conditions({ cloudPrecision: quality, mountainPrecision: mt, riverPrecision: 25, ...weather }), true)
     bay.time(time)
     bay.move(t, 0)
+    if (mode === 'clip') selectClouds(clipped, u)
     sky.material = mode === 'clip' ? clipped : original
     for (const {m, visible, volume} of meshes) {
       m.visible = mode === 'all' ? visible : mode === 'ridge' ? volume : m === sky

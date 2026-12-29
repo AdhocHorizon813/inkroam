@@ -1,5 +1,6 @@
 import { shadowVertex,castCoordinates,shadowFragment,receiveSun } from './shadows'
 import * as T from 'three'
+import { reflectionBand } from './reflection-band'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { furnitureOcclusion } from './furniture'
 
@@ -136,19 +137,33 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
   receiveSun(floor)
   group.add(floor)
   const target=floor.getRenderTarget()
+  const visibleBand=reflectionBand(floor,target)
   const uniforms=(floor.material as T.ShaderMaterial).uniforms
   uniforms.radiance!.value=radiance
   uniforms.ceilingY!.value=ceilingY
   const render=floor.onBeforeRender
-  let width=640
+  let width=640,lastDraw=-Infinity
+  const view=new T.Matrix4(),projection=new T.Matrix4()
   floor.onBeforeRender=function(renderer,scene,camera,geometry,material,drawGroup) {
     if(camera.position.y<=floor.position.y)return
     const strength=width ? T.MathUtils.smoothstep(camera.position.z,4,9) : 0
     uniforms.mirror!.value=strength
     if(!strength) return
     const aspect=(camera as T.PerspectiveCamera).aspect
-    target.setSize(Math.round(width*Math.min(aspect,1)),Math.round(width/Math.max(aspect,1)))
+    // The oak reflection is convolved vertically over 10–36% of the
+    // image. Preserve horizontal detail at the mullions but avoid
+    // tracing full-height cloud columns that this filter discards.
+    const rows=width>1000?3:2
+    target.setSize(Math.round(width*Math.min(aspect,1)),Math.max(1,Math.round(width/Math.max(aspect,1)/rows)))
+    if(!visibleBand(camera,.18))return
+    // Only reuse the vertically blurred reflection while the eye is
+    // stationary. Camera motion, zoom and lighting changes draw immediately.
+    const now=performance.now()
+    if(now-lastDraw<80 && view.equals(camera.matrixWorld) && projection.equals(camera.projectionMatrix))return
     render.call(this,renderer,scene,camera,geometry,material,drawGroup)
+    view.copy(camera.matrixWorld)
+    projection.copy(camera.projectionMatrix)
+    lastDraw=now
   }
   let furniture:T.Mesh[]=[]
   let occlusion:ReturnType<typeof furnitureOcclusion> | undefined
@@ -165,6 +180,7 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
       uniforms.deskMax!.value=bounds.max
     },
     contactShadows(enabled:boolean){
+      lastDraw=-Infinity
       if(enabled && !occlusion){
         occlusion=furnitureOcclusion(furniture,floorY)
         uniforms.furnitureMap!.value=occlusion.texture
@@ -172,8 +188,14 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
       }
       uniforms.contactShadows!.value=enabled
     },
-    quality(level:number) { width=[0,896,1920][level]!; uniforms.detail!.value=level },
+    quality(level:number) {
+      if(uniforms.detail!.value!==level)lastDraw=-Infinity
+      width=[0,896,1920][level]!
+      uniforms.detail!.value=level
+    },
     time(amount:number,direct:number,dir:T.Vector3,sunColor:T.Color,skyLight:T.Color) {
+      if(Math.abs(uniforms.direct!.value-direct)>.02 || Math.abs(uniforms.night!.value-amount)>.01 ||
+        uniforms.sunDir!.value.distanceToSquared(dir)>.0001)lastDraw=-Infinity
       uniforms.sunColor!.value.copy(sunColor)
       uniforms.skyLight!.value.copy(skyLight)
       uniforms.sunDir!.value.copy(dir)

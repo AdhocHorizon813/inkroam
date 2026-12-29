@@ -2,7 +2,7 @@ export const weatherLabels={
   blue:'蓝调时刻',cloudy:'阴天',rain:'雨天',fog:'雾天',snow:'雪天',
   cumulus:'夏日积云',cumulonimbus:'夏日积雨云',thunderhead:'雷暴云',
   clearingRain:'雨后初晴',clearingSnow:'雪后初晴',
-  air:'大气效果',linked:'环境光照联动',
+  creamyClouds:'奶油云',rainLowClouds:'雨天低云',air:'大气效果',linked:'环境光照联动',
 }
 export type Effect=keyof typeof weatherLabels
 export const intensities=[
@@ -69,6 +69,8 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
     cumulonimbus:saved?.cumulonimbus===true && !saved?.thunderhead,thunderhead:saved?.thunderhead===true,
     rain:saved?.rain===true,snow:saved?.snow===true,
     clearingRain:saved?.clearingRain===true,clearingSnow:saved?.clearingSnow===true,
+    creamyClouds:saved?.creamyClouds===true,
+    rainLowClouds:saved?.rainLowClouds===true,
     air:saved?.air!==false,linked:saved?.linked!==false,
   }
 }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { reflectionBand } from './reflection-band'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { shadowVertex, castCoordinates, shadowFragment, receiveSun } from './shadows'
 
@@ -113,11 +114,12 @@ const water={
         vec2 uv=reflected.xy/reflected.w;
         // Integrate a narrow fan of reflected rays. Preserve a bright
         // centre and spread distant lamps vertically across ripple crests.
-        uv+=ripple;
+        // Bound rare overlapping wakes to the padded mirror band.
+        uv+=vec2(ripple.x,clamp(ripple.y,-.1,.1));
         mirror=texture2D(tDiffuse,clamp(uv,.001,.999)).rgb;
         if(night>.001){
           vec3 streak=vec3(0.);
-          vec2 slopeUV=vec2(.0008*wave.x,.012+.004*chop.y);
+          vec2 slopeUV=vec2(.0008*wave.x,clamp(.012+.004*chop.y,-.03,.03));
           for(int i=1;i<=4;i++){
             vec2 offset=slopeUV*float(i);
             streak+=texture2D(tDiffuse,clamp(uv+offset,.001,.999)).rgb;
@@ -145,6 +147,7 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   const plane=new Reflector(new T.PlaneGeometry(2100,nearZ-bankZ+24),{
     shader:water,textureWidth:1024,textureHeight:512,clipBias:.0001,multisample:0,
   })
+  plane.camera.userData.inkroomRiverReflection=true
   plane.rotation.x=-Math.PI/2
   plane.position.set(0,waterLevel,(bankZ+nearZ-24)/2)
   receiveSun(plane)
@@ -156,13 +159,14 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   for(const key of Object.keys(state))if(key in uniforms)uniforms[key]=state[key]!
   const render=plane.onBeforeRender
   const target=plane.getRenderTarget()
+  const visibleBand=reflectionBand(plane,target)
   plane.onBeforeRender=function(renderer,scene,camera,geometry,material,drawGroup){
     if(camera.userData.inkroomFloorReflection)return
     if(camera.position.y<=plane.matrixWorld.elements[13]! || !uniforms.detail!.value)return
     const aspect=(camera as T.PerspectiveCamera).aspect
     const size=(uniforms.detail!.value===2?2560:1280)*state.riverPrecision!.value
     target.setSize(Math.max(1,Math.round(size*Math.min(aspect,1))),Math.max(1,Math.round(size/Math.max(aspect,1))))
-    render.call(this,renderer,scene,camera,geometry,material,drawGroup)
+    if(visibleBand(camera,state.night!.value>.001?.22:.1))render.call(this,renderer,scene,camera,geometry,material,drawGroup)
   }
   plane.userData.disposeRoom=()=>target.dispose()
   group.add(plane)

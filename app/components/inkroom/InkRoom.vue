@@ -98,7 +98,7 @@ watch(decor,()=>{
 })
 const currentWeather=ref(weatherAt(Date.now()).label)
 const weatherControls=computed(()=> (Object.keys(weatherLabels) as Effect[]).filter(key=>
-  !weather.autoWeather || key==='blue' || key==='air' || key==='linked'))
+  !weather.autoWeather || key==='blue' || key==='creamyClouds' || key==='rainLowClouds' || key==='air' || key==='linked'))
 let weatherDisplayAt=0
 const baseURL=useRuntimeConfig().app.baseURL
 const sounds=shallowReactive<Partial<Record<Ambience,AbortController>>>({})
@@ -689,11 +689,13 @@ onBeforeUnmount(()=>{
                     aria-label="雾中能见度" :aria-valuetext="visibilityText" :style="{ '--ir-fill': visibilityIndex/(visibilities.length-1)*100+'%' }">
                 </GlassRange>
               </div>
-              <small v-if="weather.cumulus">午后抬头看，积云会随风长高、散开。关闭阴天和降雨可以看到更多蓝天。</small>
+              <small v-if="weather.cumulus">积云会随风穿过高楼。</small>
               <small v-else-if="weather.cumulonimbus || weather.thunderhead">积雨云和雷暴云可切换，朝江湾上空看。可另开雨天调节降雨。</small>
               <small>雨、雪和两种初晴只能选一种。雾可叠加。</small>
             </template>
             <small v-if="weather.blue">蓝调时刻已锁定暮色，关闭后恢复时钟光照。</small>
+            <small v-if="weather.rainLowClouds">降雨时，夏日积云会随雨势降低，停雨后回升。</small>
+            <small v-if="weather.creamyClouds">积云、积雨云和雷暴云使用原来的柔和轮廓与光照。</small>
             <small v-if="!weather.linked">灯光按时刻变化，忽略天气对亮度的影响。</small>
           </template>
           <div class="ir-weather" role="group" aria-label="环境音">

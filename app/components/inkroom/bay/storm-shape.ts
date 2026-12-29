@@ -59,21 +59,27 @@ export function stormShape(seed:number){
   turret(1.3,2.2,6.9,1.78)
   turret(4.25,.4,6.22,1.92)
   turret(6.65,-.45,4.13,1.48)
+  // BA retain the rising tower before glaciation. Both stages use
+  // the same coordinates so the transition costs a single lookup.
+  const data=new Uint8Array(relief.length*4)
+  function bake(channel:number){
+    for(let k=0;k<nz;k++)for(let i=0;i<nx;i++){
+      let column=0
+      for(let j=ny-1;j>=0;j--){
+        const idx=(k*ny+j)*nx+i,d=relief[idx]!
+        data[4*idx+channel]=Math.round(255*Math.min(1,.5+.25*d))
+        data[4*idx+channel+1]=Math.round(255/(1+column))
+        column+=.32*Math.min(1,Math.max(0,d+.36))
+      }
+    }
+  }
+  bake(2)
   // The cap flares downwind under the inversion, ending below the summit.
   billow(-2.4,8.46,-.7,5.3,1.02,3.5)
   billow(-5.1,8.82,-1,6.42,.67,4.13)
-  const data=new Uint8Array(relief.length*2)
-  for(let k=0;k<nz;k++)for(let i=0;i<nx;i++){
-    let column=0
-    for(let j=ny-1;j>=0;j--){
-      const idx=(k*ny+j)*nx+i,d=relief[idx]!
-      data[2*idx]=Math.round(255*Math.min(1,.5+.25*d))
-      data[2*idx+1]=Math.round(255/(1+column))
-      column+=.32*Math.min(1,Math.max(0,d+.36))
-    }
-  }
+  bake(0)
   const tex=new T.Data3DTexture(data,nx,ny,nz)
-  tex.format=T.RGFormat
+  tex.format=T.RGBAFormat
   tex.minFilter=tex.magFilter=T.LinearFilter
   tex.needsUpdate=true
   return tex

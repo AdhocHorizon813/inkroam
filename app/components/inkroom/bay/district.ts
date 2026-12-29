@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { BayWeather } from './valley-clouds'
+import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
 import { glazingGLSL, roofMap } from './glazing'
 import { hinterland } from './highlands'
 import { puddleMap } from './puddles'
@@ -64,7 +64,6 @@ function chamferedBox(){
 }
 
 export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>;damp:T.IUniform<number>},skyCapture:T.Texture){
-  const { climate,airDepth,linked,seconds,night,horizon,solar,sunDir,sunLight,skyLight }=state
   const mountain=hinterland(group,state)
   const records=new Int16Array(model)
   const counts=[0,0,0,0,0,0,0]
@@ -76,7 +75,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
   const retention=puddleMap()
   const roofs=roofMap(records,palette)
   const material=new T.ShaderMaterial({
-    uniforms:{climate,airDepth,linked,seconds,leaves:state.leaves,skyCapture:{value:skyCapture},roofs:{value:roofs},detail:state.detail,night,horizon,solar,sunDir,sunLight,skyLight,emission:{value:emission},pools:{value:pools},
+    defines:{CITY_CLOUDS:1,NO_STORM:1},
+    uniforms:{...state,skyCapture:{value:skyCapture},roofs:{value:roofs},emission:{value:emission},pools:{value:pools},
       retention:{value:retention},puddleReflections:state.puddleReflections,dampFilm:state.damp},
     vertexShader:`
       ${shadowVertex}
@@ -113,18 +113,58 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       }`,
     fragmentShader:`
       ${shadowFragment}
-      ${surveyGLSL}
+      ${valleyClouds}
+      ${cloudDeck}
       centroid varying vec3 world,albedo,n;
       flat varying vec2 fixture;
-      uniform float night,seconds,airDepth,linked;
-      uniform vec4 climate;
+      uniform float linked;
       uniform sampler2D pools,retention;
       uniform bool puddleReflections;
       uniform float dampFilm;
-      uniform vec3 solar;
       uniform float emission[${emission.length}];
-      uniform vec3 horizon,sunDir,sunLight,skyLight,leaves;
+      uniform vec3 sunDir,leaves;
       ${glazingGLSL}
+      // Visibility only up to this facade. At skyline scale many window
+      // fragments share a pixel, so integrate extinction first and shade
+      // once at its weighted depth instead of tracing shadows per sample.
+      vec3 throughCumulus(vec3 color,vec3 ray,float dist){
+        vec3 eye=surveyPoint(cameraPosition)*km;
+        eye.y+=summerDrop-(${waterLevel})*km;
+        float end=min(79.,dist*km);
+        float bend=.5*end*end/earth;
+        vec2 range=slab(eye.y,ray.y,1.10-bend,summerTop,end);
+        if(range.y<=range.x)return color;
+        float ds=max((range.y-range.x)/12.,.13/sqrt(cloudPrecision));
+        float pass=1.;
+        vec4 moment=vec4(0.);
+        float t=range.x;
+        for(int i=0;i<12;i++){
+          if(t>=range.y || pass<.01)break;
+          float stepD=min(ds,range.y-t);
+          float d=t+.5*stepD;
+          vec3 p=eye+ray*d;
+          p.y+=.5*d*d/earth;
+          float age;
+          vec3 puff=summerDensity(p,-1.,age);
+          t+=stepD;
+          if(puff.z>ds)t+=ds*floor((puff.z-.5*stepD)/ds);
+          if(puff.x<=.0001)continue;
+          float next=pass*exp(-puff.x*11.2*stepD*cumulus*(1.-smoothstep(66.,79.,d)));
+          moment+=(pass-next)*vec4(d,puff.xy,age);
+          pass=next;
+        }
+        if(pass>.9999)return color;
+        moment/=1.-pass;
+        float lunar=smoothstep(.65,.99,night);
+        vec3 light=normalize(mix(vec3(solar.x,max(.025,solar.y),solar.z),moon,lunar));
+        float mu=clamp(dot(ray,light),-1.,1.);
+        float phase=.72*phaseHG(mu,.53)+.28*phaseHG(mu,-.24);
+        vec3 center=eye+ray*moment.x;
+        center.y+=.5*moment.x*moment.x/earth;
+        vec3 source=summerLight(center,moment.yz,moment.w,light,phase,cloudLight(lunar),horizon,moment.x);
+        source=mix(source,overcast(ray),.75*climate.x);
+        return mix(source,color,pass);
+      }
       void main(){
         #include <logdepthbuf_fragment>
         vec3 v=normalize(surveyPoint(cameraPosition)-world);
@@ -245,6 +285,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
             climate.w*upward*(id==18 ? .32 : .88));
         }
         color=mix(color,sky,airDepth*(.003+haze*haze*.245));
+        if(cumulus>0. && distanceToEye*climate.y<7.)color=throughCumulus(color,-v,distanceToEye);
         color=bayFog(color,distanceToEye,night,climate.y);
         // Carry coverage through the opaque HDR pass. The final resolve
         // uses exactly this footprint, even along MSAA material boundaries.
