@@ -7,6 +7,7 @@ import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
+import { cloudHistory } from './cloud-history'
 import { cloudShape } from './cloud-shape'
 import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
@@ -57,12 +58,13 @@ export function waterfront(group:T.Group,shore:Shore) {
     weather:{value:cloudNoise()},seconds:{value:0},
     cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
-  const uniforms={...state,shape:{value:cloudShape(state.weather.value)}}
+  const uniforms={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
+  const history=cloudHistory(uniforms)
   const panel=new T.Mesh(new T.BoxGeometry(2,2,2),new T.ShaderMaterial({
-    uniforms,fragmentShader,side:T.BackSide,depthWrite:false,
+    uniforms:{...uniforms,...history.uniforms},fragmentShader,side:T.BackSide,depthWrite:false,
     vertexShader:`
       varying vec3 world;
       void main(){
@@ -71,6 +73,7 @@ export function waterfront(group:T.Group,shore:Shore) {
         gl_Position=clip.xyww;
       }`,
   }))
+  panel.onBeforeRender=(_renderer,_scene,camera)=>history.select(camera)
   panel.frustumCulled=false
   panel.renderOrder=2
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night,uniforms.climate)
@@ -97,6 +100,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
+    history.dispose()
     uniforms.shape.value.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
@@ -160,11 +164,13 @@ export function waterfront(group:T.Group,shore:Shore) {
       return changing?'light':'surface'
     },
     radiance:uniforms.litOffices.value,
+    prepareClouds:history.update,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
       drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
+      history.update(renderer,camera)
       probe.update(renderer)
       streets.update(renderer,camera)
       if(key.shadow.needsUpdate)renderer.shadowMap.needsUpdate=true

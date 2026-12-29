@@ -190,6 +190,7 @@ export function hinterland(group:T.Group,state:BayWeather){
       fragmentShader,
     })
     if(south){
+      state.valleyHeights.value=heights
       const buildings=new T.ShaderMaterial({
         defines:{VILLAS:1},uniforms:material.uniforms,fragmentShader,
         vertexShader:`

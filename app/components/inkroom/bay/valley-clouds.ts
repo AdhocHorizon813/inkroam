@@ -1,5 +1,5 @@
 import { cloudFloor, cloudCeiling, cloudSpan } from './cloud-shape'
-import { surveyGLSL } from './survey'
+import { bankZ, waterLevel, surveyGLSL } from './survey'
 import type * as T from 'three'
 import type { bayDaylight } from './daylight'
 
@@ -11,6 +11,7 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   cloudPrecision:T.IUniform<number>
   mountainPrecision:T.IUniform<number>
   shape:T.IUniform<T.Data3DTexture>
+  valleyHeights:T.IUniform<T.DataTexture|null>
   weather:T.IUniform<T.Data3DTexture>
   cloudOffset:T.IUniform<T.Vector2>
   seconds:T.IUniform<number>
@@ -50,10 +51,17 @@ export const cloudDeck=`
 export const valleyClouds=`
   ${surveyGLSL}
   uniform highp sampler3D weather,shape;
+  uniform sampler2D valleyHeights;
   uniform vec4 climate;
   uniform float airDepth,cloudPrecision;
   uniform float seconds,detail,night,dusk;
   uniform vec3 skyLight,sunLight,horizon,solar,moon;
+  const vec3 cloudWind=vec3(.071,0.,-.016);
+  const vec3 mistWind=vec3(1.34,0.,-.28);
+  #ifdef CLOUD_HISTORY
+    uniform float elapsed;
+    vec2 cloudMoments=vec2(0.);
+  #endif
   const float earth=6371.;
   const float km=.032;
   float phaseHG(float mu,float g){
@@ -65,7 +73,7 @@ export const valleyClouds=`
   const float cloudTop=${cloudCeiling};
   vec3 windPoint(vec3 p){
     // Shear with altitude. Keep light and view samples in the same frame.
-    return p+vec3(.071*seconds+.23*(p.y-lowestBase),0.,-.016*seconds);
+    return p+cloudWind*seconds+vec3(.23*(p.y-lowestBase),0.,0.);
   }
   vec2 massHeight(vec3 q){
     float z=(q.y-lowestBase)/(cloudTop-lowestBase);
@@ -90,11 +98,12 @@ export const valleyClouds=`
     vec3 q=windPoint(p);
     vec2 field=massHeight(q);
     h=field.y;
-    if(field.x<.34 || h<=0.)return 0.;
+    if(field.x<.34 || h<=0. || h>=1.)return 0.;
     vec4 curl=curlAt(q);
     vec3 w=q+(curl.rbg-vec3(.5,.46,.46))*vec3(.42,.26,.39);
     // Give the lower boundary its own rolling relief.
-    h=clamp(h+.075*(curl.g-.48)*smoothstep(0.,.07,h),0.,1.);
+    float rim=smoothstep(0.,.095,h)*(1.-smoothstep(.65,1.,h));
+    h=clamp(h+rim*(.14*(curl.g-.48)+.073*(curl.b-.46)),0.,1.);
     float body=field.x+relief(curl);
     vec4 edge=textureLod(weather,w*.216+vec3(0.,-seconds*.007,0.),0.);
     body+=(.55+.45*detailWeight)*(.17*(edge.g-.47)+.14*(edge.a-.5)+.08*(edge.b-.47));
@@ -131,10 +140,19 @@ export const valleyClouds=`
   float valleyDensity(vec3 p,out float lift){
     lift=0.;
     float inland=-p.z;
+    float inversion=25.+34.*smoothstep(315.,719.,inland);
+    if(p.y>inversion+31. || p.y<inversion-45.)return 0.;
     float belt=smoothstep(305.,369.,inland)*(1.-smoothstep(702.,805.,inland));
-    float height=p.y-25.-34.*smoothstep(315.,719.,inland);
+    // South-bank grid runs east to west, starting at bankZ beyond the
+    // shoreline warp. Texel centres match the vertices, including roads.
+    vec2 uv=vec2(.5-p.x/1840.,(${bankZ}.-p.z)/870.);
+    vec2 size=vec2(textureSize(valleyHeights,0));
+    float ground=textureLod(valleyHeights,(uv*(size-1.)+.5)/size,0.).r*112.+(${waterLevel}+.54);
+    float clearance=p.y-ground;
+    if(clearance<=0. || clearance>54.)return 0.;
+    float height=p.y-mix(inversion,min(inversion+6.,ground+14.),.34);
     if(abs(height)>28.)return 0.;
-    vec3 wind=p+vec3(seconds*1.34,0.,-seconds*.28);
+    vec3 wind=p+mistWind*seconds;
     vec4 field=textureLod(weather,wind*vec3(.00135,.003,.0016),0.);
     float h=(height-23.*(field.r-.5))/12.;
     lift=smoothstep(-.84,.85,h);
@@ -142,7 +160,8 @@ export const valleyClouds=`
     float body=.55*field.a+.45*tufts.a+.23*(tufts.g-.5)-.26*h*h;
     if(detail>.5 && body>.32)
       body+=.20*(textureLod(weather,wind*vec3(.013,.031,.011)+tufts.rgb*.13,0.).a-.5);
-    return smoothstep(.41,.73,body)*belt*smoothstep(5.,11.,p.y)*(1.-smoothstep(78.,84.,p.y));
+    float terrain=smoothstep(0.,2.8,clearance)*(1.-smoothstep(29.,54.,clearance));
+    return smoothstep(.40,.71,body)*belt*terrain*smoothstep(5.,11.,p.y)*(1.-smoothstep(78.,84.,p.y));
   }
   vec3 cloudLight(float lunar){
     // Elevated cloud tops catch the sun beyond the local horizon.
@@ -159,9 +178,12 @@ export const valleyClouds=`
     float tau=opticalDepth(p,light,rho);
     // Direct scattering, then two broader lobes with shorter effective
     // path lengths to approximate the light diffused through dense cores.
-    vec3 beam=exp(-tau*vec3(1.,.34,.092));
-    float energy=dot(beam,vec3(.81*phase,.21,.086));
-    vec3 ambient=mix(lower,upper,smoothstep(.02,.82,h))*(.60+.40*beam.y);
+    vec3 beam=exp(-tau*vec3(1.,.36,.105));
+    float energy=dot(beam,vec3(.75*phase,.235*mix(1.,phase,.24),.102));
+    // Diffuse skylight enters through the top and through gaps at the
+    // base. Local extinction damps the fill without flattening thin edges.
+    float diffuse=.55+.32*beam.y+.18*(1.-rho);
+    vec3 ambient=mix(lower,upper,smoothstep(.03,.77,h))*diffuse;
     float rim=beam.x*exp(-rho*3.5)*smoothstep(.05,.39,h);
     vec3 source=ambient+radiance*(energy*(.78+.22*(1.-exp(-rho*5.)))+.26*rim);
     // Compress the peak as one value, preserving hue, before the direct
@@ -212,11 +234,17 @@ export const valleyClouds=`
                   vec3(.023,.026,.066)+dusk*vec3(.093,.062,.11),night);
     vec3 litMist=mist*1.13+radiance*(.19+.055*min(phase,3.));
     float fineWeight=detail>.5 ? smoothstep(.2,.95,cloudPrecision) : 0.;
-    float stepSize=detail>1.?.115:detail>.5?.175:.27;
+    float stepSize=detail>1.?.115:detail>.5?.175:.23;
     // Precision controls samples per kilometre, not opacity. ds below
     // still integrates the full distance for the sky, terrain and lights.
     stepSize=min(stepSize,.082/max(.01,abs(ray.y)))/sqrt(cloudPrecision);
-    jitter=.5+(jitter-.5)*mix(.34,.21,cloudPrecision);
+    #ifdef CLOUD_HISTORY
+      // Vary the full stratum over time. Keep the first frame quiet for
+      // motion-reduced views and the first draw after a camera cut.
+      jitter=.5+(jitter-.5)*(elapsed>0. ? .82 : .29);
+    #else
+      jitter=.5+(jitter-.5)*mix(.34,.21,cloudPrecision);
+    #endif
     // The two spans may overlap. Only skip the gap when they are
     // disjoint, never integrate it into the previous or next sample.
     float firstEnd=min(valley.y,skyRange.y);
@@ -247,7 +275,11 @@ export const valleyClouds=`
           vec3 cloud=scatterCloud(p,h,rho/4.8,light,phase,radiance,haze,d);
           source=mix(source,cloud,rho/total);
         }
-        air.rgb+=air.a*(1.-pass)*source;
+        float weight=air.a*(1.-pass);
+        air.rgb+=weight*source;
+        #ifdef CLOUD_HISTORY
+          cloudMoments+=weight*vec2(d,rho/total);
+        #endif
       }
       air.a*=pass;
     }

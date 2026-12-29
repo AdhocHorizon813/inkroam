@@ -57,10 +57,14 @@ async function benchmark(seed) {
     for (const {m, visible, volume} of meshes) {
       m.visible = mode === 'all' ? visible : mode === 'ridge' ? volume : m === sky
     }
-    if (mode === 'all') bay.prepare(renderer, camera)
     const times = []
     for (let i=0; i<=loops; i++) {
       const start = performance.now()
+      // Include the history pass in the timer. Advance the wind during
+      // repeated draws so the benchmark actually exercises reprojection.
+      if (loops) bay.move(t+i/36, 0)
+      if (mode === 'all') bay.prepare(renderer, camera)
+      else if (mode !== 'clip') bay.prepareClouds?.(renderer, camera)
       renderer.render(scene, camera)
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
       if (gl.getError() || gl.isContextLost()) throw Error('WebGL failure')

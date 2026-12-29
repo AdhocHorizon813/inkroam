@@ -183,6 +183,76 @@ assert.ok(dense > 1000 && empty > 1000)
 assert.deepEqual(cloudShape(weather).image.data, volume)
 console.log('PASS: InkRoom cloud volume, coverage, vertical profile and texture sampling.')
 
+// Exercise history lifetime and invalidation with the production pass and
+// a renderer spy. Browser rendering is covered by bench-inkroom-clouds.
+const { cloudHistory } = await loader.import('../app/components/inkroom/bay/cloud-history.ts')
+const { bayDaylight } = await loader.import('../app/components/inkroom/bay/daylight.ts')
+const daylight = bayDaylight()
+daylight.time(750)
+const skyState = {
+  ...daylight.uniforms, airDepth: {value: 1}, climate: {value: new T.Vector4()},
+  detail: {value: 0}, cloudPrecision: {value: .25}, seconds: {value: 20},
+}
+const history = cloudHistory(skyState)
+const mainEye = new T.PerspectiveCamera(48, 2, .2, 42000)
+const screen = new T.Vector2(800, 400)
+const savedTarget = new T.WebGLRenderTarget()
+let bound = savedTarget
+const passes = []
+const renderer = {
+  getDrawingBufferSize(size) { return size.copy(screen) },
+  getRenderTarget() { return bound },
+  setRenderTarget(target) { bound = target },
+  render(quad) {
+    const { previousCloud, elapsed } = quad.material.uniforms
+    assert.notEqual(previousCloud.value, bound.texture)
+    passes.push({ source: previousCloud.value, target: bound.texture, dt: elapsed.value })
+  },
+}
+function nextCloudFrame(dt=.025) {
+  skyState.seconds.value += dt
+  history.update(renderer, mainEye)
+  assert.equal(bound, savedTarget)
+  history.select(mainEye)
+  return passes.at(-1)
+}
+const first = nextCloudFrame()
+assert.equal(first.source, null)
+assert.equal(first.target.image.width, 400)
+assert.ok(history.uniforms.useCloudBuffer.value)
+history.select(mainEye.clone())
+assert.equal(history.uniforms.useCloudBuffer.value, false)
+mainEye.rotation.y += .01
+const second = nextCloudFrame()
+assert.equal(second.source, first.target)
+assert.ok(second.dt > 0)
+nextCloudFrame(0)
+assert.equal(passes.length, 2)
+assert.equal(nextCloudFrame().target, first.target)
+mainEye.rotation.y += .7
+assert.equal(nextCloudFrame().source, null)
+mainEye.position.x += 200
+assert.equal(nextCloudFrame().source, null)
+screen.x = 900
+assert.equal(nextCloudFrame().source, null)
+assert.equal(nextCloudFrame(.3).source, null)
+skyState.climate.value.x = .8
+assert.equal(nextCloudFrame().source, null)
+daylight.time(1270)
+assert.equal(nextCloudFrame().source, null)
+skyState.cloudPrecision.value = .5
+assert.equal(nextCloudFrame().source, null)
+skyState.detail.value = 2
+skyState.cloudPrecision.value = 1
+nextCloudFrame()
+assert.equal(history.uniforms.useCloudBuffer.value, false)
+assert.equal(history.uniforms.cloudBuffer.value, null)
+skyState.detail.value = 1
+assert.equal(nextCloudFrame().source, null)
+history.dispose()
+savedTarget.dispose()
+console.log('PASS: InkRoom cloud reprojection, camera cuts, reflections and quality changes.')
+
 const { retention, catchments } = await loader.import('../app/components/inkroom/bay/puddles.ts')
 // A low outlet between the basin and the drain sets the spill level.
 const basin = new Uint8Array(49).fill(18)
@@ -299,12 +369,15 @@ const { traffic } = await loader.import('../app/components/inkroom/bay/traffic.t
 const model = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
 const hills = new T.Group()
 const mountainPrecision = {value: .5}
-const mountain = hinterland(hills, {shape: {value: shape}, weather: {value: weather},
+const valleyHeights = {value: null}
+const mountain = hinterland(hills, {valleyHeights, shape: {value: shape}, weather: {value: weather},
   cloudPrecision: {value: 1}, mountainPrecision})
+assert.ok(valleyHeights.value?.isDataTexture)
 const volumePasses = hills.children.filter(m => m.material?.uniforms?.shape)
 assert.ok(volumePasses.some(m => m.isPoints) && volumePasses.some(m => m.isInstancedMesh))
 for (const mesh of volumePasses) {
   const uniforms = mesh.material.uniforms
+  assert.equal(uniforms.valleyHeights, valleyHeights)
   assert.equal(uniforms.shape.value, shape)
   assert.equal(uniforms.weather.value, weather)
   assert.equal(uniforms.cloudPrecision, mountainPrecision)
