@@ -4,7 +4,7 @@ export type WeatherFrame={
   // Fog extinction per survey unit (10 m). Other channels are in [0,1].
   cover:number; fog:number; rain:number; snow:number
   wet:number; frost:number; glass:number
-  convection:number; thunder:number
+  cumulus:number; convection:number; thunder:number
 }
 
 function smooth(a:number,b:number,x:number){
@@ -22,6 +22,15 @@ export function weatherAt(ms:number){
   const winter=month===11 || month<2
   const snowing=winter && seed<.34
   const mist=seed>.84
+  const summer=month>=5 && month<=7
+  // Some summer fronts dissipate in place without producing a shower.
+  if(summer && seed>=.51 && !mist){
+    const cumulus=smooth(4,98,t)*(1-smooth(455,596,t))
+    const frame:WeatherFrame={
+      cumulus,convection:0,thunder:0,cover:0,fog:0,rain:0,snow:0,wet:0,frost:0,glass:0,
+    }
+    return {frame,label:cumulus>.4?'夏日积云':'晴天'}
+  }
   const peak=185+65*seed
   const clouds=smooth(8,peak-38,t)*(1-smooth(peak+100,490,t))
   const shower=smooth(peak-74,peak,t)*(1-smooth(peak+56,peak+144,t))
@@ -31,11 +40,10 @@ export function weatherAt(ms:number){
   const fog=(mist?.94:.12+.26*seed)*smooth(20,peak,t)*(1-smooth(peak+63,474,t))
   // Towers build before the rain. Only some summer fronts mature
   // into thunderstorms, and the anvil lingers beyond the shower.
-  const summer=month>=5 && month<=7
   const convection=summer && seed<.73 ? smooth(15,peak-60,t)*(1-smooth(peak+105,525,t)) : 0
   const thunder=summer && seed<.38 ? smooth(peak-92,peak,t)*(1-smooth(peak+60,peak+134,t)) : 0
   const frame:WeatherFrame={
-    convection,thunder,
+    cumulus:0,convection,thunder,
     cover:clouds*(mist?.74:snowing?.87:.94),fog:fog*.008,
     rain:snowing?0:water,snow:snowing?water:0,
     wet:snowing?0:residue,frost:snowing?residue:0,
@@ -50,6 +58,7 @@ function manual(s:Conditions):WeatherFrame{
   const rain=s.rain?s.rainIntensity:0,snow=s.snow?s.snowIntensity:0
   const rate=Math.max(rain,snow)
   return {
+    cumulus:+s.cumulus,
     convection:s.cumulonimbus||s.thunderhead?1:0,thunder:s.thunderhead?1:0,
     cover:rate?Math.max(s.cloudy?.84:0,.6+.4*Math.sqrt(rate)):s.cloudy?.84:s.thunderhead?.52:(s.clearingRain||s.clearingSnow)?.18:0,
     // About 5% contrast remains at the selected distance.

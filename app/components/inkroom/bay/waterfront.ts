@@ -9,6 +9,8 @@ import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
 import { cloudHistory } from './cloud-history'
 import { cloudShape } from './cloud-shape'
+import { stormShape } from './storm-shape'
+import { cumulusShape } from './cumulus'
 import { cloudDeck, valleyClouds } from './valley-clouds'
 import { skyProbe } from './glazing'
 import { district } from './district'
@@ -53,10 +55,11 @@ export function waterfront(group:T.Group,shore:Shore) {
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     convection:{value:new T.Vector3()},
+    cumulus:{value:0},cumulusField:{value:null as T.Data3DTexture|null},
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
-    weather:{value:cloudNoise()},seconds:{value:0},
+    weather:{value:cloudNoise()},stormField:{value:null as T.Data3DTexture|null},seconds:{value:0},
     cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
   const uniforms={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
@@ -88,7 +91,14 @@ export function waterfront(group:T.Group,shore:Shore) {
   // x = water remaining on the panes, y = rate of new impacts, z = time.
   const glass=new T.Vector3()
   function updateWeather(ms:number){
-    const {cover,fog,rain,snow,wet,frost,glass:film,convection,thunder}=cycle.sample(ms)
+    const {cover,fog,rain,snow,wet,frost,glass:film,cumulus,convection,thunder}=cycle.sample(ms)
+    if(cumulus>0 && !uniforms.cumulusField.value){
+      uniforms.cumulusField.value=cumulusShape(Math.floor(state.cloudOffset.value.y*0x8000000))
+    }
+    uniforms.cumulus.value=cumulus
+    if(convection>0 && !uniforms.stormField.value){
+      uniforms.stormField.value=stormShape(Math.floor(state.cloudOffset.value.x*0x8000000))
+    }
     uniforms.convection.value.set(convection,thunder,0)
     const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
     nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
@@ -104,6 +114,8 @@ export function waterfront(group:T.Group,shore:Shore) {
     probe.dispose()
     history.dispose()
     uniforms.shape.value.dispose()
+    uniforms.stormField.value?.dispose()
+    uniforms.cumulusField.value?.dispose()
     uniforms.weather.value.dispose()
     uniforms.offices.value.dispose()
     uniforms.litOffices.value.dispose()

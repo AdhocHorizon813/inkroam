@@ -92,6 +92,10 @@ export const clearAtmosphere=`
     float facing=clamp(.5+.5*mu,0.,1.);
     day+=twilight*dusk*(.23+.83*facing*facing);
     day+=horizon*(1.-night)*exp(-y*8.)*pow(facing,3.)*.22;
+    // Keep the humid horizon pale while deepening the open summer sky.
+    float summer=cumulus*smoothstep(.08,.55,solar.y)*(1.-climate.x);
+    day*=mix(vec3(1.),vec3(.28,.79,1.02),summer*smoothstep(.035,.55,y));
+    day+=summer*vec3(.14,.155,.16)*exp(-y*6.);
     // Light scattered back by the humid air over the harbour.
     float port=smoothstep(.25,.91,-ray.z);
     vec3 cityGlow=mix(vec3(.0015,.004,.015),vec3(.034,.048,.105),exp(-y*16.));
@@ -137,7 +141,7 @@ export const atmosphere=`
     fibers+=.20*(noise(wind*vec2(28.,102.))-.5)*(1.-smoothstep(.004,.015,footprint));
     float veil=smoothstep(.40,.78,.34*tuft+.21*plume+.27*billow+.18*fibers);
     float opacity=patchiness*veil*(.12+.35*fibers)*fade;
-    return mix(air,tint,opacity);
+    return mix(air,tint,opacity*(1.-.68*cumulus));
   }
 
   vec3 sky(vec3 ray){

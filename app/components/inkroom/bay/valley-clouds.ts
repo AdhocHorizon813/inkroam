@@ -1,4 +1,5 @@
 import { thunderhead } from './thunderhead'
+import { summerClouds } from './cumulus'
 import { cloudFloor, cloudCeiling, cloudSpan } from './cloud-shape'
 import { bankZ, waterLevel, surveyGLSL } from './survey'
 import type * as T from 'three'
@@ -7,12 +8,15 @@ import type { bayDaylight } from './daylight'
 export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   leaves:T.IUniform<T.Color>
   convection:T.IUniform<T.Vector3>
+  cumulus:T.IUniform<number>
+  cumulusField:T.IUniform<T.Data3DTexture|null>
   climate:T.IUniform<T.Vector4>
   linked:T.IUniform<number>
   airDepth:T.IUniform<number>
   cloudPrecision:T.IUniform<number>
   mountainPrecision:T.IUniform<number>
   shape:T.IUniform<T.Data3DTexture>
+  stormField:T.IUniform<T.Data3DTexture|null>
   valleyHeights:T.IUniform<T.DataTexture|null>
   weather:T.IUniform<T.Data3DTexture>
   cloudOffset:T.IUniform<T.Vector2>
@@ -52,7 +56,8 @@ export const cloudDeck=`
 // RGB holds in-scattered light and alpha holds transmittance.
 export const valleyClouds=`
   ${surveyGLSL}
-  uniform highp sampler3D weather,shape;
+  uniform highp sampler3D weather,shape,stormField,cumulusField;
+  uniform float cumulus;
   uniform sampler2D valleyHeights;
   uniform vec4 climate;
   uniform vec3 convection;
@@ -209,6 +214,7 @@ export const valleyClouds=`
   }
 
   ${thunderhead}
+  ${summerClouds}
 
   vec4 mountainAir(vec3 ray,float limit,vec3 haze,float jitter,bool extinctionOnly){
     vec4 air=vec4(0.,0.,0.,1.);
@@ -216,7 +222,8 @@ export const valleyClouds=`
     float farD=min(79.,limit*km);
     float base=(eye.y+5.6)*km;
     // The curved altitude lies between the linear ray and its chord.
-    vec2 skyRange=slab(base,ray.y,lowestBase-.5*farD*farD/earth,cloudTop,farD);
+    float ceiling=cumulus>0.?summerTop:cloudTop;
+    vec2 skyRange=slab(base,ray.y,lowestBase-.5*farD*farD/earth,ceiling,farD);
     // Solve the lower intersection exactly for rising rays. Starting
     // at the same distance on both sides of a ridge avoids phase seams.
     if(ray.y>=0. && base<lowestBase){
@@ -251,8 +258,11 @@ export const valleyClouds=`
       // motion-reduced views and the first draw after a camera cut.
       jitter=.5+(jitter-.5)*(elapsed>0. ? .82 : .29);
     #else
-      jitter=.5+(jitter-.5)*mix(.34,.21,cloudPrecision);
+      jitter=.5+(jitter-.5)*mix(mix(.34,.21,cloudPrecision),.46,cumulus);
     #endif
+    // Spend the empty-space savings on nearby summer silhouettes. The
+    // distant deck and lower tiers keep their regular sampling budget.
+    float closeDetail=detail>1.?cumulus*smoothstep(.5,1.,cloudPrecision):0.;
     // Jump between occupied ranges, including a possible gap above
     // the low deck. Overlaps use one extinction integral.
     float t=start;
@@ -263,7 +273,9 @@ export const valleyClouds=`
       t=max(t,next);
       float stop=max(t>=skyRange.x ? skyRange.y : -1.,t>=valley.x ? valley.y : -1.);
       if(t>=cell.x)stop=max(stop,cell.y);
-      float ds=min(stepSize*(1.+.82*smoothstep(12.,56.,t)),stop-t);
+      float spacing=stepSize*(1.+.82*smoothstep(12.,56.,t));
+      if(closeDetail>0.)spacing*=1.-.4*closeDetail*(1.-smoothstep(8.,23.,t));
+      float ds=min(spacing,stop-t);
       float d=t+jitter*ds;
       t+=ds;
       vec3 worldPos=eye+ray*(d/km);
@@ -271,23 +283,46 @@ export const valleyClouds=`
       p.y=base+ray.y*d+.5*d*d/earth;
       float h;
       float fine=fineWeight*(1.-smoothstep(14.,43.,d));
-      float rho=d>=skyRange.x && d<=skyRange.y ? density(p,fine,h)*4.8*(1.-smoothstep(66.,79.,d)) : 0.;
+      float rho=0.,cu=0.;
+      vec3 puff=vec3(0.);
+      if(d>=skyRange.x && d<=skyRange.y){
+        float fade=1.-smoothstep(66.,79.,d);
+        if(cumulus<1.)rho=density(p,fine,h)*4.8*fade*(1.-cumulus);
+        if(cumulus>0. && p.y>summerFloor && p.y<summerTop){
+          puff=summerDensity(p,fine);
+          cu=puff.x*11.2*fade*cumulus;
+          // Skip empty space only in the isolated summer layer. Keep the
+          // next step inside the interval and away from other media.
+          if(puff.z>.5 && cumulus==1. && d>=max(valley.y,cell.y)){
+            // Skip whole strata so a change in occupancy does not shift
+            // the sampling phase of every subsequent cloud on the ray.
+            t=min(stop,t+ds*min(3.,floor(.215/spacing)));
+            continue;
+          }
+        }
+      }
       float lift;
       float fog=d>=valley.x && d<=valley.y ? valleyDensity(worldPos,lift)*.58 : 0.;
-      float tower=d>=cell.x && d<=cell.y ? cellDensity(p,true)*1.62 : 0.;
-      float total=rho+fog+tower;
+      float tower=0.;
+      vec2 profileCell=vec2(0.);
+      if(d>=cell.x && d<=cell.y){
+        profileCell=cellDensity(p,fine);
+        tower=profileCell.x*(1.85+.68*convection.y);
+      }
+      float total=rho+fog+tower+cu;
       if(total<.0005)continue;
       float pass=exp(-total*ds);
       if(!extinctionOnly){
         vec3 source=vec3(0.);
         if(fog>0.)source+=fog*mix(mist*.86,litMist,lift);
         if(rho>.0001)source+=rho*scatterCloud(p,h,rho/4.8,light,phase,radiance,haze,d);
-        if(tower>.0001)source+=tower*cellLight(p,light,phase,radiance,haze,d);
+        if(cu>.0001)source+=cu*summerLight(p,puff.xy,light,phase,radiance,haze,d);
+        if(tower>.0001)source+=tower*cellLight(p,light,phase,radiance,haze,d,profileCell);
         source/=total;
         float weight=air.a*(1.-pass);
         air.rgb+=weight*source;
         #ifdef CLOUD_HISTORY
-          cloudMoments+=weight*vec3(d,rho/total,tower/total);
+          cloudMoments+=weight*vec3(d,(rho+cu)/total,tower/total);
         #endif
       }
       air.a*=pass;

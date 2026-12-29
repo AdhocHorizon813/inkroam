@@ -46,6 +46,24 @@ assert.deepEqual(conditions(JSON.parse(JSON.stringify(saved))), saved)
 // The same real-world instant has the same weather after reopening the room.
 const winter = Date.UTC(2026, 11, 18)
 const summer = Date.UTC(2026, 6, 18)
+const fair = conditions({cumulus:true})
+assert.deepEqual(conditions(JSON.parse(JSON.stringify(fair))),fair)
+for(const effect of ['cumulonimbus','thunderhead','snow','clearingSnow']){
+  toggleEffect(fair,effect)
+  assert.equal(fair.cumulus,false)
+  toggleEffect(fair,'cumulus')
+  assert.equal(fair[effect],false)
+}
+const fronts = Array.from({length:24},(_,slot)=>summer+slot*600000)
+const sunnyFront = fronts.find(ms=>weatherAt(ms+200000).frame.cumulus===1)
+assert.ok(sunnyFront)
+assert.equal(weatherAt(sunnyFront).frame.cumulus,0)
+assert.equal(weatherAt(sunnyFront+599999).frame.cumulus,0)
+for(let t=0;t<600000;t+=5000){
+  const frame=weatherAt(sunnyFront+t).frame
+  assert.equal(frame.rain+frame.thunder+frame.convection,0)
+}
+assert.ok(fronts.some(ms=>weatherAt(ms+200000).frame.thunder>0))
 const seen = new Set()
 for (let slot = 0; slot < 24; slot++) {
   const start = winter + slot * 600000
@@ -74,6 +92,9 @@ assert.deepEqual(cycle.sample(winter + 3200), weatherAt(winter + 3200).frame)
 cycle.set({ ...saved, autoWeather: false }, winter + 4000)
 assert.equal(cycle.sample(winter + 7200).rain, saved.rainIntensity)
 assert.equal(cycle.active, false)
+cycle.set(fair,winter+8000)
+assert.equal(cycle.sample(winter+9600).cumulus,.5)
+assert.equal(cycle.sample(winter+11200).cumulus,1)
 
 assert.deepEqual(intensities.map(i=>i.label),['微小','小','中','大','暴','大暴'])
 assert.deepEqual(conditions({rainIntensity:-1,snowIntensity:3,visibility:0}),conditions())
@@ -183,6 +204,42 @@ assert.ok(dense > 1000 && empty > 1000)
 assert.deepEqual(cloudShape(weather).image.data, volume)
 console.log('PASS: InkRoom cloud volume, coverage, vertical profile and texture sampling.')
 
+const { stormShape } = await loader.import('../app/components/inkroom/bay/storm-shape.ts')
+const storm = stormShape(124)
+const { width: sx, height: sy, depth: sz, data: field } = storm.image
+assert.equal(storm.format, T.RGFormat)
+assert.equal(field.byteLength, 576 * 1024)
+assert.deepEqual(stormShape(124).image.data, field)
+assert.notDeepEqual(stormShape(125).image.data, field)
+let sheltered = 0
+for (let z=0; z<sz; z++) for (let x=0; x<sx; x++) {
+  let above = 255
+  for (let y=sy-1; y>=0; y--) {
+    const i = 2*((z*sy+y)*sx+x)
+    if (!x || !z || x===sx-1 || z===sz-1) assert.ok(field[i]<66, 'Storm touches lateral boundary')
+    assert.ok(field[i+1] <= above, 'Skylight should diminish under the canopy')
+    above = field[i+1]
+    if (field[i]>160 && above<80) sheltered++
+  }
+}
+assert.ok(sheltered>1000)
+storm.dispose()
+console.log('PASS: InkRoom storm relief, seeded variation and skylight.')
+
+const { cumulusShape } = await loader.import('../app/components/inkroom/bay/cumulus.ts')
+const fairTile = cumulusShape(124)
+assert.equal(fairTile.wrapS,T.RepeatWrapping)
+assert.equal(fairTile.wrapT,T.RepeatWrapping)
+assert.equal(fairTile.wrapR,T.ClampToEdgeWrapping)
+assert.equal(fairTile.image.data.byteLength, 192*192*32*2)
+const fairData = fairTile.image.data
+const occupied = slice => fairData.subarray(slice*192*192*2,(slice+1)*192*192*2)
+  .filter((d,i)=>i%2===0 && d>128).length
+assert.ok(occupied(3)>occupied(12) && occupied(12)>0)
+assert.equal(occupied(31),0)
+fairTile.dispose()
+console.log('PASS: InkRoom fair-weather cumulus, development and cloud presets.')
+
 // Exercise history lifetime and invalidation with the production pass and
 // a renderer spy. Browser rendering is covered by bench-inkroom-clouds.
 const { cloudHistory } = await loader.import('../app/components/inkroom/bay/cloud-history.ts')
@@ -190,7 +247,7 @@ const { bayDaylight } = await loader.import('../app/components/inkroom/bay/dayli
 const daylight = bayDaylight()
 daylight.time(750)
 const skyState = {
-  ...daylight.uniforms, convection: {value: new T.Vector3()}, airDepth: {value: 1}, climate: {value: new T.Vector4()},
+  ...daylight.uniforms, cumulus: {value: 0}, convection: {value: new T.Vector3()}, airDepth: {value: 1}, climate: {value: new T.Vector4()},
   detail: {value: 0}, cloudPrecision: {value: .25}, seconds: {value: 20},
 }
 const history = cloudHistory(skyState)
@@ -249,6 +306,17 @@ assert.equal(history.uniforms.useCloudBuffer.value, false)
 assert.equal(history.uniforms.cloudBuffer.value, null)
 skyState.detail.value = 1
 assert.equal(nextCloudFrame().source, null)
+skyState.cumulus.value = 1
+assert.equal(nextCloudFrame(0).source, null)
+assert.ok(nextCloudFrame().source)
+skyState.cumulus.value = 0
+assert.equal(nextCloudFrame().source, null)
+skyState.convection.value.set(1,1,0)
+assert.equal(nextCloudFrame().source, null)
+skyState.convection.value.z = .9
+assert.ok(nextCloudFrame().source, 'Local lightning should preserve history outside the cell')
+skyState.convection.value.z = 0
+assert.ok(nextCloudFrame().source)
 history.dispose()
 savedTarget.dispose()
 console.log('PASS: InkRoom cloud reprojection, camera cuts, reflections and quality changes.')

@@ -14,6 +14,7 @@ const fragmentShader=`
   uniform mat4 previousClip;
   uniform sampler2D previousCloud;
   uniform float offset;
+  uniform float flashChange;
   void main(){
     vec3 ray=normalize(world);
     float mu=clamp(dot(ray,solar),-1.,1.);
@@ -34,6 +35,8 @@ const fragmentShader=`
         vec4 delta=abs(old-air);
         float change=max(delta.a,max(delta.r,max(delta.g,delta.b)));
         float trust=1.-smoothstep(.045,.23,change);
+        // A short flash should not reset jitter on unrelated sky pixels.
+        trust*=1.-smoothstep(.005,.06,flashChange*mean.z);
         air=mix(air,old,.74*trust);
       }
     }
@@ -54,8 +57,9 @@ export function cloudHistory(state:BayWeather){
   const lastCell=new T.Vector3()
   const previousCloud={value:null as T.Texture|null}
   const elapsed={value:0},offset={value:0}
+  const flashChange={value:0}
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-    uniforms:{...state,previousClip:{value:previousClip},previousCloud,elapsed,offset},
+    uniforms:{...state,previousClip:{value:previousClip},previousCloud,elapsed,offset,flashChange},
     defines:{CLOUD_HISTORY:1},depthTest:false,depthWrite:false,fragmentShader,
     vertexShader:`
       varying vec3 world;
@@ -69,7 +73,7 @@ export function cloudHistory(state:BayWeather){
   const target=()=>new T.WebGLRenderTarget(1,1,{depthBuffer:false})
   let front=target(),back=target()
   let main:T.Camera|undefined
-  let last=-Infinity,quality=-1,cover=0,night=0,focal=0
+  let last=-Infinity,quality=-1,cover=0,night=0,focal=0,cumulus=0
   return {
     uniforms,
     select(camera:T.Camera){
@@ -96,11 +100,15 @@ export function cloudHistory(state:BayWeather){
       const compatible=main===camera && front.width===w && front.height===h && quality===key
       // Captures and paused views may draw the same instant more than once.
       if(compatible && dt===0 && clip.equals(previousClip) && lastSun.equals(state.solar.value) &&
-        night===state.night.value && cover===state.climate.value.x && lastCell.equals(state.convection.value))return
+        night===state.night.value && cover===state.climate.value.x && cumulus===state.cumulus.value &&
+        lastCell.equals(state.convection.value))return
+      const cell=state.convection.value
+      flashChange.value=Math.abs(lastCell.z-cell.z)
       const valid=compatible && dt>0 && dt<=.12 && lastEye.distanceToSquared(camera.position)<48**2 &&
         Math.abs(lastRotation.dot(camera.quaternion))>.995 &&
         Math.abs(camera.projectionMatrix.elements[5]-focal)<.1*focal &&
-        lastCell.distanceToSquared(state.convection.value)<.08**2 &&
+        (lastCell.x-cell.x)**2+(lastCell.y-cell.y)**2<.08**2 &&
+        Math.abs(cumulus-state.cumulus.value)<.06 &&
         lastSun.distanceToSquared(state.solar.value)<.01**2 &&
         Math.abs(cover-state.climate.value.x)<.04 && Math.abs(night-state.night.value)<.025
       elapsed.value=valid?dt:0
@@ -125,6 +133,7 @@ export function cloudHistory(state:BayWeather){
       focal=camera.projectionMatrix.elements[5]
       lastSun.copy(state.solar.value)
       lastCell.copy(state.convection.value)
+      cumulus=state.cumulus.value
       last=state.seconds.value
       quality=key
       cover=state.climate.value.x
