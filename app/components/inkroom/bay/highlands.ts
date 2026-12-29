@@ -136,7 +136,7 @@ const fragmentShader=`
     // Alpha stores transmittance. Tint only the light scattered between
     // the eye and the ridge, leaving unobscured terrain and snow intact.
     if(climate.x>0. && cloud.a<1.)
-      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),.75*climate.x);
+      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),.75*climate.x*(1.-.72*convection.x));
     gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
     #include <colorspace_fragment>
   }`

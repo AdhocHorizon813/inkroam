@@ -4,6 +4,7 @@ export type WeatherFrame={
   // Fog extinction per survey unit (10 m). Other channels are in [0,1].
   cover:number; fog:number; rain:number; snow:number
   wet:number; frost:number; glass:number
+  convection:number; thunder:number
 }
 
 function smooth(a:number,b:number,x:number){
@@ -28,13 +29,19 @@ export function weatherAt(ms:number){
   const water=mist?0:shower*strength
   const residue=mist?0:smooth(peak-74,peak+10,t)*(1-smooth(peak+56,592,t))
   const fog=(mist?.94:.12+.26*seed)*smooth(20,peak,t)*(1-smooth(peak+63,474,t))
+  // Towers build before the rain. Only some summer fronts mature
+  // into thunderstorms, and the anvil lingers beyond the shower.
+  const summer=month>=5 && month<=7
+  const convection=summer && seed<.73 ? smooth(15,peak-60,t)*(1-smooth(peak+105,525,t)) : 0
+  const thunder=summer && seed<.38 ? smooth(peak-92,peak,t)*(1-smooth(peak+60,peak+134,t)) : 0
   const frame:WeatherFrame={
+    convection,thunder,
     cover:clouds*(mist?.74:snowing?.87:.94),fog:fog*.008,
     rain:snowing?0:water,snow:snowing?water:0,
     wet:snowing?0:residue,frost:snowing?residue:0,
     glass:snowing||mist?0:smooth(peak-74,peak-12,t)*(1-smooth(peak+75,peak+205,t)),
   }
-  const label=water>.03 ? (snowing?'飘雪':water>.66?'阵雨':'小雨')
+  const label=thunder>.48 ? '雷暴云' : convection>.48 && water<=.03 ? '积雨云' : water>.03 ? (snowing?'飘雪':water>.66?'阵雨':'小雨')
     :fog>.5?'雾天':residue>.04?(snowing?'雪后初晴':'雨后初晴'):frame.cover>.55?'阴天':frame.cover>.12?'多云':'晴天'
   return {frame,label}
 }
@@ -43,7 +50,8 @@ function manual(s:Conditions):WeatherFrame{
   const rain=s.rain?s.rainIntensity:0,snow=s.snow?s.snowIntensity:0
   const rate=Math.max(rain,snow)
   return {
-    cover:rate?Math.max(s.cloudy?.84:0,.6+.4*Math.sqrt(rate)):s.cloudy?.84:(s.clearingRain||s.clearingSnow)?.18:0,
+    convection:s.cumulonimbus||s.thunderhead?1:0,thunder:s.thunderhead?1:0,
+    cover:rate?Math.max(s.cloudy?.84:0,.6+.4*Math.sqrt(rate)):s.cloudy?.84:s.thunderhead?.52:(s.clearingRain||s.clearingSnow)?.18:0,
     // About 5% contrast remains at the selected distance.
     fog:s.fog?30/s.visibility:0,rain,snow,
     wet:rain?.42+.58*Math.sqrt(rain):s.clearingRain?.84:0,

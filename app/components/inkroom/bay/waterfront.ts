@@ -52,6 +52,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
+    convection:{value:new T.Vector3()},
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
     bridge:{value:plate(shore.bridge)},lamps:{value:plate(shore.lamps)},detail:{value:1},
@@ -87,7 +88,8 @@ export function waterfront(group:T.Group,shore:Shore) {
   // x = water remaining on the panes, y = rate of new impacts, z = time.
   const glass=new T.Vector3()
   function updateWeather(ms:number){
-    const {cover,fog,rain,snow,wet,frost,glass:film}=cycle.sample(ms)
+    const {cover,fog,rain,snow,wet,frost,glass:film,convection,thunder}=cycle.sample(ms)
+    uniforms.convection.value.set(convection,thunder,0)
     const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
     nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
     uniforms.climate.value.set(cover,fog,water*(1-frost),frost)
@@ -222,6 +224,10 @@ export function waterfront(group:T.Group,shore:Shore) {
     move(seconds:number,read:number){
       exterior.visible=read<1
       uniforms.seconds.value=seconds
+      // Soft, local sheet lightning. Reduced motion holds seconds at zero.
+      const cell=uniforms.convection.value
+      const phase=seconds%17
+      cell.z=cell.y*(Math.exp(-((phase-5.4)**2)/.078)+.62*Math.exp(-((phase-14.1)**2)/.16))
       glass.z=seconds
       celebrate(seconds,uniforms.night.value,uniforms.climate.value.y,holiday && sky.festivals,midnight && sky.fireworks)
       sail(seconds,uniforms.night.value)

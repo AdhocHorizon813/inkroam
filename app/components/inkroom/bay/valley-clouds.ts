@@ -1,3 +1,4 @@
+import { thunderhead } from './thunderhead'
 import { cloudFloor, cloudCeiling, cloudSpan } from './cloud-shape'
 import { bankZ, waterLevel, surveyGLSL } from './survey'
 import type * as T from 'three'
@@ -5,6 +6,7 @@ import type { bayDaylight } from './daylight'
 
 export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   leaves:T.IUniform<T.Color>
+  convection:T.IUniform<T.Vector3>
   climate:T.IUniform<T.Vector4>
   linked:T.IUniform<number>
   airDepth:T.IUniform<number>
@@ -53,6 +55,7 @@ export const valleyClouds=`
   uniform highp sampler3D weather,shape;
   uniform sampler2D valleyHeights;
   uniform vec4 climate;
+  uniform vec3 convection;
   uniform float airDepth,cloudPrecision;
   uniform float seconds,detail,night,dusk;
   uniform vec3 skyLight,sunLight,horizon,solar,moon;
@@ -60,7 +63,7 @@ export const valleyClouds=`
   const vec3 mistWind=vec3(1.34,0.,-.28);
   #ifdef CLOUD_HISTORY
     uniform float elapsed;
-    vec2 cloudMoments=vec2(0.);
+    vec3 cloudMoments=vec3(0.);
   #endif
   const float earth=6371.;
   const float km=.032;
@@ -80,7 +83,8 @@ export const valleyClouds=`
     float layers=float(textureSize(shape,0).z);
     vec3 uv=vec3(q.xz/${cloudSpan.toFixed(1)},(z*(layers-1.)+.5)/layers);
     vec2 field=textureLod(shape,uv,0.).rg;
-    field.x+=.096*climate.x;
+    // Open breaks in the foreground deck as the distant updraft forms.
+    field.x+=.096*climate.x-convection.x*(.06+.08*climate.x);
     return field;
   }
   float profile(float h){
@@ -204,6 +208,8 @@ export const valleyClouds=`
     return vec2(max(0.,min(t.x,t.y)),min(farD,max(t.x,t.y)));
   }
 
+  ${thunderhead}
+
   vec4 mountainAir(vec3 ray,float limit,vec3 haze,float jitter,bool extinctionOnly){
     vec4 air=vec4(0.,0.,0.,1.);
     vec3 eye=surveyPoint(cameraPosition);
@@ -222,8 +228,10 @@ export const valleyClouds=`
     vec2 valley=vec2(max(belt.x,layer.x),min(belt.y,layer.y));
     if(airDepth<.5 || valley.y<=valley.x)valley=vec2(farD,-1.);
     if(skyRange.y<=skyRange.x)skyRange=vec2(farD,-1.);
-    float start=min(skyRange.x,valley.x);
-    float end=max(skyRange.y,valley.y);
+    vec2 cell=cellRange(vec3(eye.x*km,base,eye.z*km),ray,farD);
+    if(cell.y<=cell.x)cell=vec2(farD,-1.);
+    float start=min(cell.x,min(skyRange.x,valley.x));
+    float end=max(cell.y,max(skyRange.y,valley.y));
     if(end<=start)return air;
     float lunar=smoothstep(.65,.99,night);
     vec3 light=normalize(mix(vec3(solar.x,max(.025,solar.y),solar.z),moon,lunar));
@@ -245,16 +253,16 @@ export const valleyClouds=`
     #else
       jitter=.5+(jitter-.5)*mix(.34,.21,cloudPrecision);
     #endif
-    // The two spans may overlap. Only skip the gap when they are
-    // disjoint, never integrate it into the previous or next sample.
-    float firstEnd=min(valley.y,skyRange.y);
-    float nextStart=max(valley.x,skyRange.x);
-    bool gap=firstEnd>0. && firstEnd<nextStart;
+    // Jump between occupied ranges, including a possible gap above
+    // the low deck. Overlaps use one extinction integral.
     float t=start;
     for(int i=0;i<600;i++){
       if(t>=end || air.a<.004)break;
-      if(gap && t>=firstEnd)t=max(t,nextStart);
-      float stop=gap && t<firstEnd ? firstEnd : end;
+      float next=min(t<skyRange.y ? skyRange.x : end,t<valley.y ? valley.x : end);
+      if(t<cell.y)next=min(next,cell.x);
+      t=max(t,next);
+      float stop=max(t>=skyRange.x ? skyRange.y : -1.,t>=valley.x ? valley.y : -1.);
+      if(t>=cell.x)stop=max(stop,cell.y);
       float ds=min(stepSize*(1.+.82*smoothstep(12.,56.,t)),stop-t);
       float d=t+jitter*ds;
       t+=ds;
@@ -266,19 +274,20 @@ export const valleyClouds=`
       float rho=d>=skyRange.x && d<=skyRange.y ? density(p,fine,h)*4.8*(1.-smoothstep(66.,79.,d)) : 0.;
       float lift;
       float fog=d>=valley.x && d<=valley.y ? valleyDensity(worldPos,lift)*.58 : 0.;
-      float total=rho+fog;
+      float tower=d>=cell.x && d<=cell.y ? cellDensity(p,true)*1.62 : 0.;
+      float total=rho+fog+tower;
       if(total<.0005)continue;
       float pass=exp(-total*ds);
       if(!extinctionOnly){
-        vec3 source=fog>0. ? mix(mist*.86,litMist,lift) : mist;
-        if(rho>.0001){
-          vec3 cloud=scatterCloud(p,h,rho/4.8,light,phase,radiance,haze,d);
-          source=mix(source,cloud,rho/total);
-        }
+        vec3 source=vec3(0.);
+        if(fog>0.)source+=fog*mix(mist*.86,litMist,lift);
+        if(rho>.0001)source+=rho*scatterCloud(p,h,rho/4.8,light,phase,radiance,haze,d);
+        if(tower>.0001)source+=tower*cellLight(p,light,phase,radiance,haze,d);
+        source/=total;
         float weight=air.a*(1.-pass);
         air.rgb+=weight*source;
         #ifdef CLOUD_HISTORY
-          cloudMoments+=weight*vec2(d,rho/total);
+          cloudMoments+=weight*vec3(d,rho/total,tower/total);
         #endif
       }
       air.a*=pass;

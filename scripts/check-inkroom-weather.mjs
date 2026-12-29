@@ -190,7 +190,7 @@ const { bayDaylight } = await loader.import('../app/components/inkroom/bay/dayli
 const daylight = bayDaylight()
 daylight.time(750)
 const skyState = {
-  ...daylight.uniforms, airDepth: {value: 1}, climate: {value: new T.Vector4()},
+  ...daylight.uniforms, convection: {value: new T.Vector3()}, airDepth: {value: 1}, climate: {value: new T.Vector4()},
   detail: {value: 0}, cloudPrecision: {value: .25}, seconds: {value: 20},
 }
 const history = cloudHistory(skyState)

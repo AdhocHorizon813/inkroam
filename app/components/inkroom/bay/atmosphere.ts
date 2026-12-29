@@ -171,5 +171,5 @@ export const atmosphere=`
     // Keep relief even under full cover, matching the mountain pass.
     if(climate.x<=0.)return clear;
     vec3 deck=overcast(ray);
-    return mix(clear,deck*(.75+.25*volume.a)+.25*volume.rgb,climate.x);
+    return mix(clear,deck*(.75+.25*volume.a)+.25*volume.rgb,climate.x*(1.-.72*convection.x));
   }`

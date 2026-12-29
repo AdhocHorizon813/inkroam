@@ -23,8 +23,9 @@ const fragmentShader=`
     float opacity=1.-air.a;
     if(elapsed>0. && opacity>.003){
       // Undo each component's advection at the extinction-weighted depth.
-      vec2 mean=cloudMoments/opacity;
-      vec3 wind=mix(mistWind*km,cloudWind,mean.y);
+      vec3 mean=cloudMoments/opacity;
+      vec3 wind=mistWind*km*(1.-mean.y-mean.z)+cloudWind*mean.y;
+      if(mean.z>0.)wind.x-=mean.z*.0448*cos(.016*seconds);
       vec3 point=cameraPosition+(ray*mean.x+wind*elapsed)*(surveyScale/km);
       vec4 clip=previousClip*vec4(point,1.);
       if(clip.w>0. && all(lessThan(abs(clip.xy),vec2(clip.w)))){
@@ -50,6 +51,7 @@ export function cloudHistory(state:BayWeather){
   }
   const previousClip=new T.Matrix4(),clip=new T.Matrix4()
   const lastEye=new T.Vector3(),lastSun=new T.Vector3(),lastRotation=new T.Quaternion()
+  const lastCell=new T.Vector3()
   const previousCloud={value:null as T.Texture|null}
   const elapsed={value:0},offset={value:0}
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -94,10 +96,11 @@ export function cloudHistory(state:BayWeather){
       const compatible=main===camera && front.width===w && front.height===h && quality===key
       // Captures and paused views may draw the same instant more than once.
       if(compatible && dt===0 && clip.equals(previousClip) && lastSun.equals(state.solar.value) &&
-        night===state.night.value && cover===state.climate.value.x)return
+        night===state.night.value && cover===state.climate.value.x && lastCell.equals(state.convection.value))return
       const valid=compatible && dt>0 && dt<=.12 && lastEye.distanceToSquared(camera.position)<48**2 &&
         Math.abs(lastRotation.dot(camera.quaternion))>.995 &&
         Math.abs(camera.projectionMatrix.elements[5]-focal)<.1*focal &&
+        lastCell.distanceToSquared(state.convection.value)<.08**2 &&
         lastSun.distanceToSquared(state.solar.value)<.01**2 &&
         Math.abs(cover-state.climate.value.x)<.04 && Math.abs(night-state.night.value)<.025
       elapsed.value=valid?dt:0
@@ -121,6 +124,7 @@ export function cloudHistory(state:BayWeather){
       lastRotation.copy(camera.quaternion)
       focal=camera.projectionMatrix.elements[5]
       lastSun.copy(state.solar.value)
+      lastCell.copy(state.convection.value)
       last=state.seconds.value
       quality=key
       cover=state.climate.value.x

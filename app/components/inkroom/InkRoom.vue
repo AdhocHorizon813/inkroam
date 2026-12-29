@@ -689,6 +689,7 @@ onBeforeUnmount(()=>{
                     aria-label="雾中能见度" :aria-valuetext="visibilityText" :style="{ '--ir-fill': visibilityIndex/(visibilities.length-1)*100+'%' }">
                 </GlassRange>
               </div>
+              <small v-if="weather.cumulonimbus || weather.thunderhead">积雨云和雷暴云可切换，朝江湾上空看。可另开雨天调节降雨。</small>
               <small>雨、雪和两种初晴只能选一种。雾可叠加。</small>
             </template>
             <small v-if="weather.blue">蓝调时刻已锁定暮色，关闭后恢复时钟光照。</small>
