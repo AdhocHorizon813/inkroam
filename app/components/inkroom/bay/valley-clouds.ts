@@ -49,22 +49,12 @@ export const cloudDeck=`
     p3+=dot(p3,p3.yzx+33.33);
     return fract((p3.x+p3.y)*p3.z);
   }
-  // A lattice corner must have the same value from all four cells.
-  // Keep the neighbour offsets and permutation in integer arithmetic:
-  // rounding a float hash just across fract() can flip a corner by 1.
-  float cloudCorner(highp ivec2 cell){
-    highp uvec2 p=uvec2(cell);
-    highp uint state=p.x*747796405u+p.y*2891336453u+277803737u;
-    highp uint word=((state>>((state>>28u)+4u))^state)*277803737u;
-    return float((word^(word>>22u))>>8u)*(1./16777216.);
-  }
+  // Sample an oblique slice of the periodic, trilinearly filtered volume.
+  // A shared continuous field avoids square cell boundaries in both the
+  // overcast deck and the domain warp of the cirrus above it.
   float noise(vec2 p){
-    highp ivec2 i=ivec2(floor(p));
-    vec2 f=fract(p);
-    f=f*f*(3.-2.*f);
-    float a=mix(cloudCorner(i),cloudCorner(i+ivec2(1,0)),f.x);
-    float b=mix(cloudCorner(i+ivec2(0,1)),cloudCorner(i+ivec2(1,1)),f.x);
-    return mix(a,b,f.y);
+    vec3 uv=vec3(p*.091,dot(p,vec2(.037,-.029))+.31);
+    return textureLod(weather,uv,0.).r;
   }
   // Interleaved gradient noise keeps neighbours out of phase without
   // frame history. In particular, a stationary reading view never crawls.
@@ -267,6 +257,17 @@ export const valleyClouds=`
   ${thunderhead}
   ${summerClouds}
 
+  float cloudDetail(){
+    return detail>.5 ? smoothstep(.2,.95,cloudPrecision) : 0.;
+  }
+  // Both skyline and sky sample the same folds, falloff and extinction.
+  // p is the curved altitude above the water, before weather lowering.
+  vec3 viewCumulus(vec3 p,float fine,float d,out float age,out float extinction){
+    vec3 puff=summerDensity(p+vec3(0.,summerDrop,0.),fine,age);
+    extinction=puff.x*11.2*cumulus*(1.-smoothstep(66.,79.,d));
+    return puff;
+  }
+
   vec4 mountainAir(vec3 ray,float limit,vec3 haze,float jitter,bool extinctionOnly){
     vec4 air=vec4(0.,0.,0.,1.);
     vec3 eye=surveyPoint(cameraPosition);
@@ -300,7 +301,7 @@ export const valleyClouds=`
     vec3 mist=mix(skyLight*vec3(.26,.31,.38)+horizon*.10,
                   vec3(.023,.026,.066)+dusk*vec3(.093,.062,.11),night);
     vec3 litMist=mist*1.13+radiance*(.19+.055*min(phase,3.));
-    float fineWeight=detail>.5 ? smoothstep(.2,.95,cloudPrecision) : 0.;
+    float fineWeight=cloudDetail();
     float stepSize=detail>1.?.115:detail>.5?.175:.23;
     // Precision controls samples per kilometre, not opacity. ds below
     // still integrates the full distance for the sky, terrain and lights.
@@ -342,8 +343,7 @@ export const valleyClouds=`
         float fade=1.-smoothstep(66.,79.,d);
         if(cumulus<1.)rho=density(p,fine,h)*4.8*fade*(1.-cumulus);
         if(cumulus>0. && p.y>floorY && p.y<ceiling){
-          puff=summerDensity(p+vec3(0.,summerDrop,0.),fine,age);
-          cu=puff.x*11.2*fade*cumulus;
+          puff=viewCumulus(p,fine,d,age,cu);
           // Skip empty space only in the isolated summer layer. Keep the
           // next step inside the interval and away from other media.
           if(puff.z>spacing && cumulus==1.){

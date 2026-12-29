@@ -496,11 +496,33 @@ const model = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLeng
 const hills = new T.Group()
 const mountainPrecision = {value: .5}
 const valleyHeights = {value: null}
-const mountain = hinterland(hills, {valleyHeights, shape: {value: shape}, weather: {value: weather},
+const mountain = hinterland(hills, {...skyState, valleyHeights, shape: {value: shape}, weather: {value: weather},
   cloudPrecision: {value: 1}, mountainPrecision})
 assert.ok(valleyHeights.value?.isDataTexture)
 const volumePasses = hills.children.filter(m => m.material?.uniforms?.shape)
-assert.ok(volumePasses.some(m => m.isPoints) && volumePasses.some(m => m.isInstancedMesh))
+const layer = volumePasses.find(m => m.material.uniforms.terrainDepth)
+assert.ok(volumePasses.some(m => m.isPoints) && layer)
+const surfaces = hills.children.find(m => m.isGroup)
+assert.ok(surfaces.children.some(m => m.isInstancedMesh))
+assert.ok(surfaces.children.every(m => !m.material.fragmentShader.includes('mountainAir(')))
+let current = savedTarget
+const terrainRenderer = {
+  autoClear:true,
+  getCurrentViewport(v) { v.set(0,0,800,400) },
+  getRenderTarget() { return current },
+  setRenderTarget(target) { current=target },
+  render(group) {
+    assert.equal(group,surfaces)
+    assert.equal(group.visible,true)
+    assert.equal(current.depthTexture,layer.material.uniforms.terrainDepth.value)
+    assert.equal(current.texture,layer.material.uniforms.terrainColor.value)
+    assert.equal(current.width,800)
+    assert.equal(current.height,400)
+  },
+}
+layer.onBeforeRender(terrainRenderer,null,mainEye)
+assert.equal(surfaces.visible,false)
+assert.equal(current,savedTarget)
 for (const mesh of volumePasses) {
   const uniforms = mesh.material.uniforms
   assert.equal(uniforms.valleyHeights, valleyHeights)

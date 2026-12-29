@@ -129,27 +129,36 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       // once at its weighted depth instead of tracing shadows per sample.
       vec3 throughCumulus(vec3 color,vec3 ray,float dist){
         vec3 eye=surveyPoint(cameraPosition)*km;
-        eye.y+=summerDrop-(${waterLevel})*km;
+        eye.y-=(${waterLevel})*km;
         float end=min(79.,dist*km);
         float bend=.5*end*end/earth;
-        vec2 range=slab(eye.y,ray.y,1.10-bend,summerTop,end);
+        vec2 range=slab(eye.y,ray.y,1.10-summerDrop-bend,summerTop-summerDrop,end);
         if(range.y<=range.x)return color;
-        float ds=max((range.y-range.x)/12.,.13/sqrt(cloudPrecision));
+        // Keep the last strata tied to the facade as the camera moves.
+        // Even when the eye is in clear air, the surface may be immersed.
+        float fine=cloudDetail();
+        float stepNear=mix(.105,.048,fine);
+        float split=max(range.x,range.y-6.*stepNear);
+        float budget=mix(10.,18.,fine);
+        float stepFar=max((split-range.x)/budget,1.35*stepNear);
         float pass=1.;
         vec4 moment=vec4(0.);
         float t=range.x;
-        for(int i=0;i<12;i++){
+        for(int i=0;i<24;i++){
           if(t>=range.y || pass<.01)break;
-          float stepD=min(ds,range.y-t);
+          float stop=t<split?split:range.y;
+          float stride=t<split?stepFar:stepNear;
+          float nextT=stop-t<=stride+.00001?stop:t+stride;
+          float stepD=nextT-t;
           float d=t+.5*stepD;
           vec3 p=eye+ray*d;
           p.y+=.5*d*d/earth;
-          float age;
-          vec3 puff=summerDensity(p,-1.,age);
-          t+=stepD;
-          if(puff.z>ds)t+=ds*floor((puff.z-.5*stepD)/ds);
-          if(puff.x<=.0001)continue;
-          float next=pass*exp(-puff.x*11.2*stepD*cumulus*(1.-smoothstep(66.,79.,d)));
+          float age,extinction;
+          vec3 puff=viewCumulus(p,fine*(1.-smoothstep(14.,43.,d)),d,age,extinction);
+          t=nextT;
+          if(puff.z>stepD)t=min(stop,d+puff.z);
+          if(extinction<.0005)continue;
+          float next=pass*exp(-extinction*stepD);
           moment+=(pass-next)*vec4(d,puff.xy,age);
           pass=next;
         }
@@ -160,7 +169,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         float mu=clamp(dot(ray,light),-1.,1.);
         float phase=.72*phaseHG(mu,.53)+.28*phaseHG(mu,-.24);
         vec3 center=eye+ray*moment.x;
-        center.y+=.5*moment.x*moment.x/earth;
+        center.y+=summerDrop+.5*moment.x*moment.x/earth;
         vec3 source=summerLight(center,moment.yz,moment.w,light,phase,cloudLight(lunar),horizon,moment.x);
         source=mix(source,overcast(ray),.75*climate.x);
         return mix(source,color,pass);

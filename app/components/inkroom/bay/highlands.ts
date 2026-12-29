@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { hillside } from './hillside'
-import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
-import { bankZ, nearZ, shoreline, waterLevel } from './survey'
+import { cloudDeck, selectClouds, valleyClouds, type BayWeather } from './valley-clouds'
+import { bankZ, nearZ, shoreline, surveyGLSL, waterLevel } from './survey'
 
 const { smoothstep, lerp }=T.MathUtils
 
@@ -48,7 +48,10 @@ function elevation(x:number,inland:number,south:boolean){
 }
 
 const fragmentShader=`
-  ${valleyClouds}
+  ${surveyGLSL}
+  uniform float night,dusk,airDepth;
+  uniform vec3 skyLight,sunLight,horizon;
+  uniform vec4 climate;
   #include <logdepthbuf_pars_fragment>
   uniform vec3 sunDir;
   uniform sampler2D heights;
@@ -62,7 +65,6 @@ const fragmentShader=`
   #elif defined(SOUTH_BANK)
     varying vec3 verge;
   #endif
-  ${cloudDeck}
   float terrainHash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
     q+=dot(q,q.yxz+33.33);
@@ -129,22 +131,97 @@ const fragmentShader=`
     float snow=climate.w*smoothstep(.53,.91,n.y);
     foliage=mix(foliage,skyLight*vec3(.73,.83,.96)*(.82-.73*night),snow*.89);
     vec3 col=mix(foliage,air,airDepth*clamp(veil+mist,0.,.94));
-    float jitter=marchJitter(gl_FragCoord.xy);
-    vec3 ray=(world-surveyPoint(cameraPosition))/dist;
-    vec4 cloud=vec4(0.,0.,0.,1.);
-    if(dist*climate.y<7.)cloud=mountainAir(ray,dist,air,jitter,false);
-    // Alpha stores transmittance. Tint only the light scattered between
-    // the eye and the ridge, leaving unobscured terrain and snow intact.
-    if(climate.x>0. && cloud.a<1.)
-      cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),.75*climate.x*(1.-.72*convection.x));
-    gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
-    #include <colorspace_fragment>
+    // Compand linear radiance into RGBA8, retaining dark hillside detail.
+    gl_FragColor=vec4(sqrt(max(col,vec3(0.))*.5),1.);
   }`
+
+// Logarithmic depth prevents reliable early Z rejection. Resolve overlapping
+// slopes, trees and houses first, then march only to the nearest surface.
+function terrainLayer(group:T.Group,state:BayWeather){
+  const surfaces=new T.Group()
+  surfaces.visible=false
+  group.add(surfaces)
+  const target=new T.WebGLRenderTarget(1,1,{
+    depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType),
+    minFilter:T.NearestFilter,magFilter:T.NearestFilter,
+  })
+  const viewport=new T.Vector4()
+  const clip={value:new T.Vector2()}
+  const material=new T.ShaderMaterial({
+    uniforms:{...state,terrainColor:{value:target.texture},terrainDepth:{value:target.depthTexture},clip},
+    vertexShader:`
+      varying vec3 direction;
+      void main(){
+        vec2 xy=(position.xy+projectionMatrix[2].xy)/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+        direction=vec3(xy,-1.)*mat3(viewMatrix);
+        gl_Position=vec4(position.xy,0.,1.);
+      }`,
+    fragmentShader:`
+    ${valleyClouds}
+    ${cloudDeck}
+    uniform sampler2D terrainColor;
+    uniform highp sampler2D terrainDepth;
+    uniform vec2 clip;
+    varying vec3 direction;
+    void main(){
+      ivec2 pixel=ivec2(gl_FragCoord.xy);
+      float depth=texelFetch(terrainDepth,pixel,0).r;
+      if(depth>=1.)discard;
+      gl_FragDepth=depth;
+      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+        float axial=exp2(depth*log2(1.+clip.y))-1.;
+      #else
+        float axial=clip.x*clip.y/mix(clip.y,clip.x,depth);
+      #endif
+      float dist=axial*length(direction)/surveyScale;
+      vec3 col=texelFetch(terrainColor,pixel,0).rgb;
+      col*=2.*col;
+      vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
+      float jitter=marchJitter(gl_FragCoord.xy);
+      vec3 ray=normalize(direction);
+      vec4 cloud=vec4(0.,0.,0.,1.);
+      if(dist*climate.y<7.)cloud=mountainAir(ray,dist,air,jitter,false);
+      // Alpha stores transmittance. Tint only the light scattered between
+      // the eye and the ridge, leaving unobscured terrain and snow intact.
+      if(climate.x>0. && cloud.a<1.)
+        cloud.rgb=mix(cloud.rgb,overcast(ray)*(1.-cloud.a),.75*climate.x*(1.-.72*convection.x));
+      gl_FragColor=vec4(bayFog(col*cloud.a+cloud.rgb,dist,night,climate.y),1.);
+      #include <colorspace_fragment>
+    }`,
+  })
+  const layer=new T.Mesh(new T.PlaneGeometry(2,2),material)
+  layer.frustumCulled=false
+  layer.onBeforeRender=(renderer,_scene,camera)=>{
+    const saved=renderer.getRenderTarget()
+    const {near,far}=camera as T.PerspectiveCamera
+    clip.value.set(near,far)
+    selectClouds(material,state)
+    // Reuse a single allocation across nested floor and river views.
+    renderer.getCurrentViewport(viewport)
+    target.setSize(Math.max(target.width,viewport.z),Math.max(target.height,viewport.w))
+    target.viewport.copy(viewport)
+    target.scissorTest=!!saved?.scissorTest
+    if(saved)target.scissor.copy(saved.scissor)
+    try{
+      surfaces.visible=true
+      renderer.setRenderTarget(target)
+      if(!renderer.autoClear)renderer.clear()
+      renderer.render(surfaces,camera)
+    }finally{
+      surfaces.visible=false
+      renderer.setRenderTarget(saved)
+    }
+  }
+  layer.userData.disposeRoom=()=>target.dispose()
+  group.add(layer)
+  return surfaces
+}
 
 export function hinterland(group:T.Group,state:BayWeather){
   let road:Pick<ReturnType<typeof hillside>,'track'|'ground'> | undefined
   // The terrain, villas and lamp halos share a separate marching budget.
   const air={...state,cloudPrecision:state.mountainPrecision}
+  const surfaces=terrainLayer(group,air)
   for(const side of [-1,1]){
     const south=side<0
     const cols=south?960:410,rows=south?376:188
@@ -213,7 +290,7 @@ export function hinterland(group:T.Group,state:BayWeather){
             #include <logdepthbuf_vertex>
           }`,
       })
-      const hill=hillside(group,grid,buildings)
+      const hill=hillside(surfaces,grid,buildings)
       hillsideLights(group,air,hill)
       road={track:hill.track,ground:hill.ground}
     }
@@ -236,7 +313,7 @@ export function hinterland(group:T.Group,state:BayWeather){
     material.side=T.DoubleSide
     const mesh=new T.Mesh(grid,material)
     mesh.userData.disposeRoom=()=>heights.dispose()
-    group.add(mesh)
+    surfaces.add(mesh)
   }
   return road!
 }

@@ -37,7 +37,9 @@ async function benchmark(seed) {
   const meshes = []
   scene.traverse(m => {
     if (!m.material) return
-    const volume = !m.material.defines?.CITY_CLOUDS && [m.material.vertexShader, m.material.fragmentShader].some(s => s?.includes('mountainAir('))
+    // The terrain colour/depth pass feeds the visible-surface air pass.
+    const volume = !!m.material.uniforms?.heights || (!m.material.defines?.CITY_CLOUDS &&
+      [m.material.vertexShader, m.material.fragmentShader].some(s => s?.includes('mountainAir(')))
     meshes.push({ m, visible: m.visible, volume })
   })
   const px = new Uint8Array(4)
