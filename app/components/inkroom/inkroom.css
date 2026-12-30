@@ -51,7 +51,7 @@ dialog.inkroom[open] {
 .ir-shell:is(.is-flying,.is-looking) > canvas:active {cursor:grabbing;}
 .ir-flight-guide {padding-inline:16px;white-space:nowrap;font-size:13px;}
 .ir-flight-hold {display:none;touch-action:none;user-select:none;}
-@media (any-pointer:coarse),(max-width:570px) {
+@media (any-pointer:coarse),(max-width:660px) {
   .ir-flight-guide {display:none;}
   .ir-flight-hold {display:block;}
   .ir-flight .ir-flight-hold {padding-inline:5px;}
@@ -153,17 +153,8 @@ dialog.inkroom[open] {
 @media(hover:hover) { .ir-toolbar button:enabled:hover,.ir-panel button:enabled:hover {background-color:#fff3d927;} }
 @media(max-width:500px) {
   .ir-bottom button {padding-inline:6px;font-size:13px;}
-  .ir-shell.is-flying > canvas {cursor:grab;}
-.ir-shell.is-flying > canvas:active {cursor:grabbing;}
-.ir-flight-guide {padding-inline:16px;white-space:nowrap;font-size:13px;}
-.ir-flight-hold {display:none;touch-action:none;user-select:none;}
-@media (any-pointer:coarse),(max-width:570px) {
-  .ir-flight-guide {display:none;}
-  .ir-flight-hold {display:block;}
-  .ir-flight .ir-flight-hold {padding-inline:5px;}
-  .ir-flight-hold:active {background:#fff3d932;}
-}
-.ir-bottom i {margin-inline:1px;}
+  .ir-flight button {min-width:clamp(36px,11.5vw,44px);padding-inline:4px;}
+  .ir-bottom i {margin-inline:1px;}
   .ir-bottom .ir-count {min-width:60px;font-size:12px;}
   .ir-bottom button.ir-return {position:absolute;left:0;bottom:55px;background:#352b27db;}
 }

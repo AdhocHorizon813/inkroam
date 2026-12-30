@@ -90,7 +90,9 @@ export const clearAtmosphere=`
     // Skylight and the orange band fade independently as the sun sets.
     vec3 twilight=mix(topSky,horizon,exp(-y*6.8));
     float facing=clamp(.5+.5*mu,0.,1.);
+    float afterglow=exp(-abs(y-.075)*7.5)*pow(facing,4.);
     day+=twilight*dusk*(.23+.83*facing*facing);
+    day+=dusk*afterglow*vec3(.42,.102,.026);
     day+=horizon*(1.-night)*exp(-y*8.)*pow(facing,3.)*.22;
     // Keep the humid horizon pale while deepening the open summer sky.
     float summer=cumulus*smoothstep(.08,.55,solar.y)*(1.-climate.x);
@@ -100,7 +102,10 @@ export const clearAtmosphere=`
     float port=smoothstep(.25,.91,-ray.z);
     vec3 cityGlow=mix(vec3(.0015,.004,.015),vec3(.034,.048,.105),exp(-y*16.));
     cityGlow+=port*exp(-y*5.6)*(vec3(.010,.009,.027)+vec3(.105,.079,.165)*dusk);
-    return mix(day,cityGlow,night);
+    // The western horizon stays warm while the zenith turns deep blue.
+    float blue=dusk*smoothstep(.02,.65,night);
+    return mix(day,cityGlow,night)+blue*(vec3(.009,.028,.091)*smoothstep(.03,.48,y)
+      +vec3(.062,.019,.024)*afterglow);
   }
 `
 export const atmosphere=`
@@ -141,6 +146,9 @@ export const atmosphere=`
     fibers+=.20*(noise(wind*vec2(28.,102.))-.5)*(1.-smoothstep(.004,.015,footprint));
     float veil=smoothstep(.40,.78,.34*tuft+.21*plume+.27*billow+.18*fibers);
     float opacity=patchiness*veil*(.12+.35*fibers)*fade;
+    float grazing=pow(max(0.,dot(ray,solar)),6.);
+    tint+=dusk*vec3(.42,.135,.047)*(.22+.78*grazing);
+    tint+=night*vec3(.075,.096,.155)*pow(max(0.,dot(ray,moon)),12.);
     return mix(air,tint,opacity*(1.-.68*cumulus));
   }
 
@@ -152,11 +160,20 @@ export const atmosphere=`
     vec3 col=haze;
     float lunar=smoothstep(.65,.99,night);
     float radius=length(ray-moon);
+    float theta=length(ray-solar);
+    // Filter in angular space for both the main view and small reflections.
+    float pixel=max(length(dFdx(ray)),length(dFdy(ray)));
+    float edge=max(.00032,.68*pixel);
+    float sunDisc=1.-smoothstep(.00465-edge,.00465+edge,theta);
+    float moonDisc=1.-smoothstep(.007-edge,.007+edge,radius);
     vec2 grid=dir*550.;
     float stars=smoothstep(.992,1.,hash(floor(grid)))*exp(-24.*dot(fract(grid)-.5,fract(grid)-.5));
-    col+=lunar*vec3(.56,.76,1.)*(.26*stars*smoothstep(.02,.14,ray.y)+.125*exp(-radius*45.)
-      +1.6*(1.-smoothstep(.0067,.0074,radius)));
-    col+=sunlightAt(.15,solar.y)*12.*(1.-smoothstep(.0044,.0051,length(ray-solar)));
+    col+=lunar*vec3(.56,.76,1.)*(.26*stars*smoothstep(.02,.14,ray.y)+.14*exp(-radius*45.)
+      +.036*exp(-radius*8.)+1.45*moonDisc);
+    vec3 sunlightColor=sunlightAt(.15,solar.y)*smoothstep(-.013,.002,solar.y);
+    float limb=sqrt(max(0.,1.-pow(theta/.00465,2.)));
+    float aureole=.51*exp(-theta*67.)+.13*exp(-theta*12.);
+    col+=sunlightColor*((1.8+5.*limb)*sunDisc+aureole);
     vec3 radiance=cloudLight(lunar);
     col=highClouds(ray,col,radiance+.24*haze);
     float jitter=marchJitter(gl_FragCoord.xy);
@@ -171,7 +188,8 @@ export const atmosphere=`
       volume=mountainAir(ray,2500.,haze,jitter,false);
     }
     vec3 clear=volume.rgb+volume.a*col;
-    clear=mix(clear,clear*vec3(.48,.83,1.45)+vec3(.004,.015,.072),blueHour);
+    vec3 blueTint=mix(vec3(.78,.88,1.12),vec3(.44,.76,1.36),smoothstep(.015,.38,ray.y));
+    clear=mix(clear,clear*blueTint+vec3(.003,.011,.041),blueHour);
     // Keep relief even under full cover, matching the mountain pass.
     if(climate.x<=0.)return clear;
     vec3 deck=overcast(ray);

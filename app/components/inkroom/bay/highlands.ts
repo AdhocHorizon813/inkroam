@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { hillside } from './hillside'
+import { hillside, terrainSampler } from './hillside'
 import { cloudDeck, selectClouds, valleyClouds, type BayWeather } from './valley-clouds'
 import { bankZ, nearZ, shoreline, surveyGLSL, waterLevel } from './survey'
 
@@ -76,10 +76,13 @@ const fragmentShader=`
                mix(terrainHash(a+vec2(0,1)),terrainHash(a+1.),u.x),u.y);
   }
   float visibility(float height){
+    if(max(sunLight.r,max(sunLight.g,sunLight.b))<.001)return 1.;
     // March toward the current sun over the same relief as the mesh.
     float cover=0.,d=3.;
     for(int i=0;i<10;i++){
-      float terrain=texture2D(heights,atlas+sunDir.xz*uvScale*d).r*112.;
+      vec2 tap=atlas+sunDir.xz*uvScale*d;
+      if(any(greaterThan(abs(tap-.5),vec2(.5))))break;
+      float terrain=textureLod(heights,tap,0.).r*112.;
       cover=max(cover,(terrain-height-1.)/d-sunDir.y);
       d*=1.56;
     }
@@ -115,7 +118,9 @@ const fragmentShader=`
     }
     #endif
     float sun=max(0.,dot(n,sunDir))*visibility(h);
-    vec3 foliage=surface*(skyLight*(.28+.34*n.y)+sunLight*sun*1.43)*(.58+.83*wood);
+    // Broad overcast light reaches steep slopes even in the ridge shadow.
+    float diffuse=mix(.28+.34*max(n.y,0.),.55+.21*max(n.y,0.),climate.x);
+    vec3 foliage=surface*(skyLight*diffuse+sunLight*sun*1.43)*(.58+.83*wood);
     foliage*=1.-night*.91;
     #ifdef SOUTH_BANK
     // Stations correspond to individual fixtures on the switchbacks.
@@ -125,7 +130,7 @@ const fragmentShader=`
     #endif
     #endif
     // Air light builds over distance, with mist settling in the valleys.
-    float veil=1.-exp(-max(0.,dist-175.)*.00128);
+    float veil=1.-exp(-max(0.,dist-175.)*(.00128+.00067*climate.x));
     float mist=exp(-max(0.,h)*.047)*(.18+.13*dusk)*smoothstep(145.,370.,dist);
     vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
     float snow=climate.w*smoothstep(.53,.91,n.y);
@@ -219,6 +224,7 @@ function terrainLayer(group:T.Group,state:BayWeather){
 
 export function hinterland(group:T.Group,state:BayWeather){
   let road:Pick<ReturnType<typeof hillside>,'track'|'ground'> | undefined
+  let north!:(x:number,z:number)=>number
   // The terrain, villas and lamp halos share a separate marching budget.
   const air={...state,cloudPrecision:state.mountainPrecision}
   const surfaces=terrainLayer(group,air)
@@ -226,6 +232,7 @@ export function hinterland(group:T.Group,state:BayWeather){
     const south=side<0
     const cols=south?960:410,rows=south?376:188
     const grid=new T.PlaneGeometry(1840,870,cols,rows)
+    if(!south)north=terrainSampler(grid,side,nearZ).ground
     const p=grid.getAttribute('position')
     const channels=south?4:1
     const data=new Uint8Array(p.count*channels)
@@ -315,7 +322,12 @@ export function hinterland(group:T.Group,state:BayWeather){
     mesh.userData.disposeRoom=()=>heights.dispose()
     surfaces.add(mesh)
   }
-  return road!
+  return {...road!,terrain(x:number,z:number){
+    if(z>=nearZ)return north(x,z)
+    if(z<=bankZ-64)return road!.ground(x,z)
+    // Only the first 64 units follow the curved shore. The quay is flat.
+    return Math.abs(x)<920 && z<=shoreline(x)?waterLevel+.54:-Infinity
+  }}
 }
 
 // Only physical light fixtures contribute halos in the distance.

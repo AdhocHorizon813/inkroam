@@ -51,6 +51,8 @@ export function waterfront(group:T.Group,shore:Shore) {
     ...light.uniforms,
     ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
+    streetRadius:{value:0},
+    windStrength:{value:0},streetSnow:{value:true},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
@@ -117,9 +119,13 @@ export function waterfront(group:T.Group,shore:Shore) {
     selectClouds(skyMaterial,uniforms)
     const {water,damp}=residue(ms,rain,sky.autoWeather,wet,sky.weatherMemory)
     nextDrying=water>0?ms+(rain>0?1000:150):damp>0?ms+60000:Infinity
-    uniforms.climate.value.set(cover,fog,water*(1-frost),frost)
-    uniforms.damp.value=damp*(1-frost)
+    if(cycle.settling(ms))nextDrying=Math.min(nextDrying,ms+250)
+    const streetFrost=sky.streetSnow?frost:0
+    uniforms.climate.value.set(cover,fog,water*(1-streetFrost),frost)
+    uniforms.damp.value=damp*(1-streetFrost)
     uniforms.rainfall.value=rain
+    uniforms.windStrength.value=sky.treeWind ? .22+.58*rain+.24*snow+.45*thunder : 0
+    uniforms.streetSnow.value=sky.streetSnow
     precipitate(rain,snow)
     glass.x=sky.windowDrops?film:0
     glass.y=rain
@@ -172,9 +178,10 @@ export function waterfront(group:T.Group,shore:Shore) {
   key.shadow.autoUpdate=false
   key.shadow.camera.updateProjectionMatrix()
   exterior.add(key,key.target)
-  const streets=streetShadows(exterior,uniforms.sunDir.value)
+  const streets=streetShadows(exterior,uniforms.sunDir.value,uniforms.streetRadius)
   return {
     glass,
+    walkFloor:mountain.walkFloor,
     impacts:drops.uniforms,
     climate:uniforms.climate.value,
     calendar(day:string,minutes:number){
@@ -195,6 +202,12 @@ export function waterfront(group:T.Group,shore:Shore) {
     },
     radiance:uniforms.litOffices.value,
     prepareClouds:history.update,
+    invalidate(){
+      probe.invalidate()
+      history.invalidate()
+      streets.invalidate()
+      key.shadow.needsUpdate=true
+    },
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
       drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
       if(!sky.classicTrees)mountain.prepareTrees(camera,sky.contactShadows)
@@ -230,6 +243,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.puddleReflections.value=sky.reflections
       key.shadow.radius=sky.softShadows?1.8:.25
       streets.soften(sky.softShadows)
+      streets.distance(sky.shadowDistance)
       uniforms.creamyClouds.value=sky.creamyClouds
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0

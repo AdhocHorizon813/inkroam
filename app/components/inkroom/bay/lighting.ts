@@ -16,7 +16,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
   })
   const size=new T.Vector2()
   const meter=exposureMeter(frame.texture)
-  let reflections=true
+  let reflections=true,lensDrops=true
   const uniforms={
     ...impacts,
     wetness:{value:0},meter:{value:null as T.Texture|null},focusDistance:{value:0},
@@ -25,6 +25,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
     logFar:{value:1},invProjection:{value:new T.Matrix4()},pixels:{value:size},
     reading:{value:0},night:{value:1},detail:{value:1},contactShadows:{value:true},
     glass:{value:glass},paneY:{value:new T.Vector2(floorY+.12,ceilingY-.14)},
+    wetLensEnabled:{value:false},
     eyeAxes:{value:new T.Matrix3()},eye:{value:new T.Vector3()},post:{value:true},
   }
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
@@ -41,7 +42,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
       uniform vec2 pixels;
       uniform mat4 invProjection;
       uniform float reading,night,detail,logFar;
-      uniform bool contactShadows,post;
+      uniform bool contactShadows,post,wetLensEnabled;
       vec3 positionAt(vec2 uv){
         float z=texture2D(depth,uv).r;
         // Invert Three's perspective log depth along the view-space ray.
@@ -107,6 +108,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
           vec3 shoulder=max(col-.74,0.);
           col=min(col,vec3(.74))+.26*shoulder/(shoulder+.26);
         }
+        if(wetLensEnabled)col=wetLens(col,st);
         gl_FragColor=vec4(mix(col,raw,reading),1.);
         #include <colorspace_fragment>
       }`,
@@ -122,6 +124,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
   }
   group.add(anchor)
   return {
+    invalidate:meter.invalidate,
     quality(level:number){
       uniforms.detail.value=level
       const samples=[0,2,4][level]!
@@ -130,6 +133,7 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
     },
     conditions(s:Conditions){
       reflections=s.reflections
+      lensDrops=s.lensDrops
       uniforms.contactShadows.value=s.contactShadows
       uniforms.gtao.value=s.gtao
       uniforms.dof.value=s.dof
@@ -140,7 +144,10 @@ export function lighting(group:T.Group,glass:T.Vector3,ceilingY:number,climate:T
       const hdr=renderer.extensions.has('EXT_color_buffer_float')
       uniforms.post.value=!!uniforms.detail.value && hdr
       const wet=glass.x>.001 && camera.position.z> -6.27
-      if(read===1 || (!uniforms.post.value && !wet)){
+      const {x,y,z}=camera.position
+      const outside=Math.abs(x)>21 || y>ceilingY || y<floorY || z< -6.5 || z>45.5
+      uniforms.wetLensEnabled.value=outside && lensDrops && glass.y>.005
+      if(read===1 || (!uniforms.post.value && !wet && !uniforms.wetLensEnabled.value)){
         renderer.render(scene,camera)
         return
       }

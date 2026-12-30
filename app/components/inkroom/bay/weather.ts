@@ -82,10 +82,17 @@ function manual(s:Conditions):WeatherFrame{
 const drainTime=240000
 export function weatherCycle(){
   let automatic=false,started=0,duration=3200
+  let snowStart=0,snowEnd=0,baseFrost=0
   let clearingAt=-Infinity
   let from:WeatherFrame|undefined, target:WeatherFrame|undefined
   function sample(ms:number):WeatherFrame{
     let goal=automatic?weatherAt(ms).frame:target!
+    if(!automatic && snowEnd>snowStart){
+      const fraction=smooth(snowStart,snowEnd,ms)
+      const end=goal.snow?goal.frost:0
+      goal={...goal,frost:baseFrost+(end-baseFrost)*fraction}
+      if(!goal.snow)goal.wet=baseFrost*1.9*fraction*(1-fraction)
+    }
     if(!automatic && clearingAt!==-Infinity){
       const left=Math.max(0,1-(ms-clearingAt)/drainTime)
       goal={...goal,wet:goal.wet*left,glass:goal.glass*left}
@@ -106,6 +113,13 @@ export function weatherCycle(){
       if(target && automatic===s.autoWeather &&
         (automatic || (Object.keys(next) as (keyof WeatherFrame)[]).every(k=>target![k]===next[k])))return
       const previous=target?sample(ms):undefined
+      // Let manual snowfall build over time and retain the actual snowpack
+      // when clearing. Automatic weather already carries a time-based cover.
+      snowStart=snowEnd=ms
+      if(!s.autoWeather && (next.snow || s.clearingSnow)){
+        baseFrost=previous?.frost || (next.snow?next.frost*.28:1)
+        snowEnd+=next.snow?45000:360000
+      }
       from=instant?undefined:previous
       // The clearing preset supplies a finite initial puddle only when
       // selected from dry weather. After rain keep the actual waterline.
@@ -121,6 +135,7 @@ export function weatherCycle(){
       target=next
     },
     get active(){return automatic || !!from},
+    settling(ms:number){return ms<snowEnd},
     sample,
   }
 }

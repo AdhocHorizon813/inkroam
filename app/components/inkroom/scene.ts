@@ -19,6 +19,7 @@ type Callbacks = {
   busy: (value:boolean) => void
   turn: () => void
   failed: () => void
+  recovering: (value:boolean) => void
   blocked: () => boolean
 }
 
@@ -90,7 +91,8 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let view:CameraView='room'
   let browsing=false
   let flight:ReturnType<typeof fly>|undefined
-  let frame=0, disposed=false, busy=false, dirty=true
+  let frame=0, disposed=false, busy=false, dirty=true, lost=false
+  let recoveryTimer=0
   let elapsed=0, last=0, duration=0, started=0, read=0, fromRead=0
   const target=new T.Vector3(), fromTarget=new T.Vector3(), fromEye=new T.Vector3()
   let fromFov=45
@@ -294,7 +296,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       hide()
       read=0
       book?.view(0,false)
-      flight=env.fly(canvas,camera,cb.blocked,view==='harbour')
+      flight=env.fly(canvas,camera,cb.blocked,view==='harbour',env.walkFloor)
       dirty=true
       renderer.shadowMap.needsUpdate=true
     }else if(!enabled && flight){
@@ -353,7 +355,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     }
   }
   function tick(now:number) {
-    if(disposed) return
+    if(disposed || lost) return
     frame=requestAnimationFrame(tick)
     cb.clock(now)
     // Changing cloud cover affects intensity, not shadow-map geometry.
@@ -387,7 +389,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   function visibility() {
     if(document.hidden) cancelDrag()
     cancelAnimationFrame(frame)
-    if(!document.hidden && !disposed){ dirty=true; frame=requestAnimationFrame(tick) }
+    if(!document.hidden && !disposed && !lost){ dirty=true; frame=requestAnimationFrame(tick) }
   }
   const resizeObserver=new ResizeObserver(resize)
   const life=new AbortController()
@@ -596,7 +598,29 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   canvas.addEventListener('pointerup',release,options)
   canvas.addEventListener('pointercancel',release,options)
   canvas.addEventListener('lostpointercapture',release,options)
-  canvas.addEventListener('webglcontextlost',cb.failed,options)
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault()
+    if(disposed || lost)return
+    lost=true
+    cancelAnimationFrame(frame)
+    cancelDrag()
+    cb.recovering(true)
+    recoveryTimer=window.setTimeout(()=>{if(lost && !disposed)cb.failed()},20000)
+  },options)
+  // Three registers its restore listener first. Keep the book, visible DOM,
+  // notes and camera, but discard any assumptions about GPU-resident history.
+  canvas.addEventListener('webglcontextrestored',()=>{
+    if(disposed || !lost)return
+    clearTimeout(recoveryTimer)
+    lost=false
+    try{
+      if(env.id==='bay')env.invalidate()
+      renderer.shadowMap.needsUpdate=true
+      weatherStamp=-Infinity
+      cb.recovering(false)
+      visibility()
+    }catch{cb.failed()}
+  },options)
   document.addEventListener('visibilitychange',visibility,options)
   resizeObserver.observe(canvas)
   env.move(0,0,weather.steam);resize();visibility()
@@ -647,6 +671,10 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       dirty=true
     },
     flyButton(e:PointerEvent,code:string){flight?.hold(e,code)},
+    walking(enabled:boolean){
+      flight?.walking(enabled)
+      dirty=true
+    },
     snapshot(){return flight?.snapshot()},
     flyTo(pose:Pose){
       if(!freeWorld(true))return false
@@ -694,6 +722,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     },
     destroy(){
       disposed=true;generation++
+      clearTimeout(recoveryTimer)
       flight?.destroy()
       cancelAnimationFrame(frame);life.abort();resizeObserver.disconnect()
       book?.destroy();book=undefined;edition=undefined;overlay.replaceChildren()

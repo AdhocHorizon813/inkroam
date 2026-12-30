@@ -25,7 +25,7 @@ const components={NumberedEquation,NoteTheorem,NoteCallout,table:ArticleTable,pr
   MathPlot:insert,MapFigure:insert,DataChart:insert,TreeWalk:insert,AlgebraExplorer:insert,NsgaExplorer:insert}
 const session=new AbortController()
 const observer=new ResizeObserver(([entry])=>{
-  if(entry && entry.contentRect.width>0)scale.value=Math.min(1.2,entry.contentRect.width/WIDTH,Math.max(.76,entry.contentRect.height/HEIGHT))
+  if(entry && entry.contentRect.width>0)scale.value=Math.max(.62,Math.min(1.2,entry.contentRect.width/WIDTH,Math.max(.76,entry.contentRect.height/HEIGHT)))
 })
 async function books(){
   loading.value=true;error.value=false
@@ -67,7 +67,7 @@ async function typeset(){
   const holder=document.createElement('div')
   stage.value.replaceChildren(holder)
   try{
-    const edition=await paginate(body.value,post.title,post.date,21,holder,session.signal)
+    const edition=await paginate(body.value,post.title,post.date,21,holder,session.signal,true,false)
     session.signal.throwIfAborted()
     pages.value=edition
     if(!opened.has(post.path))opened.set(post.path,{title:post.title,page:0})
@@ -84,6 +84,7 @@ function go(page:number){
   const leaf=pages.value.pages[index.value]!.node.cloneNode(true) as HTMLElement
   sheet.value.replaceChildren(leaf)
   sheet.value.scrollTop=0
+  sheet.value.scrollLeft=0
 }
 function follow(event:MouseEvent){
   const el=(event.target as HTMLElement).closest<HTMLElement>('[data-jump]')
@@ -127,7 +128,7 @@ function follow(event:MouseEvent){
 </template>
 <style scoped>
 .compare,.picker{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
-.compare{margin:6px 0;border-block:1px solid #805a3c30;padding:6px 0}
+.compare{margin:6px 0;border-block:1px solid #805a3c30;padding:6px 0;container-type:inline-size}
 .hint{text-align:center;margin:auto}
 .compare input{font:inherit;background:#fff9ef;color:#413426;border:1px solid #5e341c2e;border-radius:8px;padding:9px}
 .titles,.sheet{overflow:auto;min-height:0;overscroll-behavior:contain;flex:1}
@@ -136,10 +137,18 @@ function follow(event:MouseEvent){
 .tabs,.pager{display:flex;align-items:center;gap:5px;flex:none;white-space:nowrap}
 .tabs{overflow-x:auto;scrollbar-width:thin}
 .tabs button{max-width:45%;flex:none;overflow:hidden;text-overflow:ellipsis}
-.sheet{background:#d9cdbc;display:grid;justify-items:center;align-items:safe center;border-radius:4px}
+.sheet{background:#d9cdbc;display:grid;justify-items:safe center;align-items:safe center;border-radius:4px}
 .sheet :deep(.ir-page){zoom:var(--scale);background:linear-gradient(90deg,#ebdfc8,#fff9ea 5%,#fff8e7);box-shadow:0 1px 5px #613f2638;user-select:text;animation:reference-in .21s ease-out}
 @keyframes reference-in{from{opacity:.35;transform:translateX(6px)}}
 .pager{justify-content:center;font-variant-numeric:tabular-nums}
 .pager input{padding:3px;width:4em;text-align:center}
 .pager button{font-size:20px;padding:0 12px}
+@container (max-width:265px){
+  .pager{gap:2px;flex-wrap:wrap;font-size:12px}
+  .pager input{width:3.6em}
+  .pager button{padding:0 5px}
+  .tabs button{max-width:80%}
+  .picker input{min-width:0}
+  .titles span{display:none}
+}
 </style>

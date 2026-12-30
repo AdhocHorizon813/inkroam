@@ -40,6 +40,7 @@ const panel = ref<'clock'|'index'|'more'|'music'|'environment'|'performance'|'vi
 const inSettings=computed(()=>['more','environment','performance','views','decor'].includes(panel.value||''))
 const currentPose=ref<Pose>()
 const hidden = ref(false), busy = ref(true), ready = ref(false), failed = ref(false)
+const recovering=ref(false)
 const page = ref(0), single = ref(false), size = ref(21)
 const minSize=14, maxSize=32
 const draftSize=ref(size.value)
@@ -51,13 +52,17 @@ const views=computed(()=>setting.value==='bay'
 const requested=ref<Setting>()
 const sceneError=ref(false)
 const flying=ref(false)
+const walking=ref(false)
 const browsing=ref(false)
 const shelf=ref<InstanceType<typeof RoomShelf>>()
 const looking=ref(false)
-const flightButtons=[
+const flightButtons=computed(()=>walking.value?[
+  {code:'KeyW',label:'前'}, {code:'KeyS',label:'后'},
+  {code:'Run',label:'跑'}, {code:'Space',label:'跳'},
+]:[
   {code:'KeyW',label:'前进'}, {code:'KeyS',label:'后退'},
   {code:'KeyE',label:'上升'}, {code:'KeyQ',label:'下降'},
-]
+])
 const preview = ref<number | null>(null)
 const shown = computed(()=>preview.value ?? page.value)
 const level = ref(matchMedia('(pointer:coarse)').matches ? 0 : 1)
@@ -188,6 +193,7 @@ function toggleSound() {
 }
 function fail() {
   if(session.signal.aborted) return
+  recovering.value=false
   failed.value=true;busy.value=false;ready.value=false;panel.value=null
   session.abort()
   scene?.destroy();scene=undefined
@@ -329,6 +335,17 @@ function lens(fov:number){
 function toggleFlight(){
   if(busy.value || requested.value || !scene?.freeWorld(!flying.value))return
   flying.value=!flying.value
+  walking.value=false
+  panel.value=null
+  hidden.value=false
+  dialog.value?.focus({preventScroll:true})
+  wake()
+}
+function toggleWalk(){
+  if(!flying.value)toggleFlight()
+  if(!flying.value || busy.value || requested.value)return
+  walking.value=!walking.value
+  scene?.walking(walking.value)
   panel.value=null
   hidden.value=false
   dialog.value?.focus({preventScroll:true})
@@ -344,7 +361,7 @@ async function chooseSetting(id:Setting) {
     if(session.signal.aborted || requested.value!==id) return
     if(flying.value){
       if(!scene.freeWorld(false))return
-      flying.value=false
+      flying.value=walking.value=false
     }
     if(await scene.changeRoom(source) && !session.signal.aborted) {
       setting.value=id
@@ -535,7 +552,8 @@ onMounted(async()=>{
         if(!initial && !layingOut && moved)savePage()
       },
       turn:rustle,failed:fail,
-      blocked:()=> (hidden.value && !flying.value) || !!panel.value || closing.value,
+      recovering:value=>{recovering.value=value},
+      blocked:()=> recovering.value || (hidden.value && !flying.value) || !!panel.value || closing.value,
     },source)
     shadowLimit.value=scene.shadowLimit
     scene.conditions(weather)
@@ -569,7 +587,7 @@ onBeforeUnmount(()=>{
       <RoomNotes v-if="ready && overlay && edition" ref="notebook" :key="path" :path="path" :private-note="privateNote"
         :open="writing" :overlay="overlay" :edition="edition" :first="first" :last="last"
         :reading="view==='read' && !browsing && !flying && !closing" @status="focusLabel=$event"
-        @close="writing=false" @turn="turn" @jump="jump($event)" />
+        @close="writing=false" @resize="scene?.notes(notebook?.drawer)" @turn="turn" @jump="jump($event)" />
       <div ref="stage" class="ir-stage" inert aria-hidden="true" />
       <dialog ref="detail" class="ir-detail" aria-label="放大查看" @close="magnified?.replaceChildren()" @click.self="detail?.close()">
         <button type="button" @click="detail?.close()">返回书页</button>
@@ -581,7 +599,8 @@ onBeforeUnmount(()=>{
         </div>
         <p>{{ failed ? '书房未能打开，原文仍在。' : '漫游纸上，终有所栖。' }}</p>
       </div>
-      <div v-if="captureError" class="ir-glass ir-capture-error" role="status">截图失败，请稍后重试</div>
+      <div v-if="recovering" class="ir-glass ir-capture-error" role="status">正在恢复画面，当前页已保留…</div>
+      <div v-else-if="captureError" class="ir-glass ir-capture-error" role="status">截图失败，请稍后重试</div>
       <div v-if="!browsing" class="ir-toolbar ir-top" :inert="writing">
         <button type="button" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-leave" @click="close()"><span aria-hidden="true">←</span> 返回原文</button>
         <div v-if="ready" v-experimental-glass="ready && !closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-glass ir-tools">
@@ -639,7 +658,8 @@ onBeforeUnmount(()=>{
             <span>画质</span>
             <button v-for="(name,i) in ['低','中','高']" :key="i" :aria-pressed="level===i" :disabled="busy" @click="quality(i)">{{ name }}</button>
           </div>
-          <ShadowQuality :size="weather.shadowSize" :limit="shadowLimit" @select="setShadowSize" />
+          <ShadowQuality :size="weather.shadowSize" :limit="shadowLimit" :distance="weather.shadowDistance"
+            @select="setShadowSize" @range="weather.shadowDistance=$event;applyWeather()" />
           <div v-for="(label,key) in precisionLabels" :key="key" class="ir-options ir-precision" role="group" :aria-label="label">
             <span>{{ label }}</span>
             <button v-for="value in precisions" :key="value" :aria-pressed="weather[key]===value"
@@ -744,6 +764,11 @@ onBeforeUnmount(()=>{
             <button role="switch" aria-label="自由世界" :aria-checked="flying" :disabled="busy || !!requested" @click="toggleFlight"><span /></button>
           </div>
           <div v-if="setting==='bay'" class="ir-options ir-setting">
+            <span>步行模式</span>
+            <button role="switch" aria-label="步行模式" :aria-checked="walking" :disabled="busy || !!requested" @click="toggleWalk"><span /></button>
+          </div>
+          <small v-if="setting==='bay'">开启后进入自由世界，可从机位前往步道或桥面。在水面上开启会落到滨江步道。</small>
+          <div v-if="setting==='bay'" class="ir-options ir-setting">
             <button class="ir-environment-link" :disabled="busy || !!requested" @click="openPanel('views')">江湾机位<b aria-hidden="true">›</b></button>
           </div>
           <div class="ir-options ir-setting">
@@ -785,12 +810,13 @@ onBeforeUnmount(()=>{
         </section>
       </Transition>
       <div v-if="ready && flying" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass ir-flight">
-        <span class="ir-flight-guide">拖动环视 · WASD 移动 · Q 降 E 升 · Shift 加速</span>
+        <span class="ir-flight-guide">拖动环视 · WASD 移动 · {{ walking?'Shift 跑 · 空格跳':'Q 降 E 升 · Shift 加速' }}</span>
         <button v-for="move in flightButtons" :key="move.code" class="ir-flight-hold"
-          @pointerdown="scene?.flyButton($event,move.code)" @lostpointercapture="scene?.flyButton($event,move.code)">{{ move.label }}</button>
+          @pointerdown.prevent="scene?.flyButton($event,move.code)" @lostpointercapture="scene?.flyButton($event,move.code)">{{ move.label }}</button>
         <i />
+        <button :disabled="busy || !!requested" @click="toggleWalk">{{ walking?'转飞行':'转步行' }}</button>
         <button :disabled="busy || !!requested" :aria-expanded="panel==='views'" @click="openPanel('views')">机位</button>
-        <button :disabled="busy || !!requested" @click="toggleFlight">退出飞行</button>
+        <button :disabled="busy || !!requested" aria-label="退出自由世界" @click="toggleFlight">退出</button>
       </div>
       <div v-else-if="ready && !browsing" :inert="writing" v-experimental-glass="!closing" data-glass-module="inkroom" data-glass-theme="dark" class="ir-toolbar ir-bottom ir-glass">
         <template v-if="view!=='harbour'">

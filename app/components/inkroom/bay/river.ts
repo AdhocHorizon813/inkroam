@@ -10,6 +10,7 @@ import { rainRipples } from './rain-ripples'
 const water={
   name:'Estuary',
   uniforms:{
+    streetRadius:{value:0},
     textureMatrix:{value:null},color:{value:null},tDiffuse:{value:null},
     rainHits:{value:null},lastImpact:{value:-10},
     climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},shoreWaves:{value:true},

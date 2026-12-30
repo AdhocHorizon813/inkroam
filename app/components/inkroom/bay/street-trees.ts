@@ -172,12 +172,20 @@ export function streetTrees(group:T.Group,data:Int16Array,sites:number[],state:B
       ${shadowVertex}
       attribute float tone;
       attribute vec3 anchor;
+      uniform float seconds,windStrength;
       varying vec3 shade,axis;
       varying vec3 local;
       varying float dist;
       void main(){
         vec3 p=mix(anchor,position,instanceColor.r);
         mat4 m=modelMatrix*instanceMatrix;
+        if(windStrength>0. && seconds>0.){
+          vec2 site=instanceMatrix[3].xz;
+          float gust=sin(dot(site,vec2(.56,.19))+seconds*1.37);
+          float flutter=sin(seconds*3.76+site.y+p.y*3.2+p.x);
+          float bend=windStrength*p.y*p.y*(gust*.031+flutter*(tone>0.?.012:.004));
+          p.xz+=bend*vec2(.91,.41);
+        }
         vec3 world=(m*vec4(p,1.)).xyz;
         vec3 n=normalize(mat3(m)*normal);
         ${castCoordinates}

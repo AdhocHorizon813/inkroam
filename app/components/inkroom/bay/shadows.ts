@@ -1,8 +1,7 @@
 import * as T from 'three'
-import { surveyScale } from './survey'
+import { surveyScale, surveyMetres } from './survey'
+import { defaultShadowDistance } from './conditions'
 
-// The close map spans 64 m. Reserve a 5 m border for recentering and PCF.
-const halfSpan=3.2
 export const shadowVertex=`
   #include <common>
   #include <logdepthbuf_pars_vertex>
@@ -14,6 +13,7 @@ export const castCoordinates=`
   #include <shadowmap_vertex>
 `
 export const shadowFragment=`
+  uniform float streetRadius;
   #include <common>
   #include <logdepthbuf_pars_fragment>
   #include <packing>
@@ -41,7 +41,7 @@ export const shadowFragment=`
     return mix(vis,closeVis,weight);
   }
   float streetSunlight(float eyeDistance){
-    return sunlight(1.-smoothstep(1.6,2.7,eyeDistance));
+    return sunlight(1.-smoothstep(.75*streetRadius,streetRadius,eyeDistance));
   }
 `
 export function receiveSun(mesh:T.Mesh){
@@ -119,26 +119,43 @@ export function readingShadows(sun:T.DirectionalLight){
   }
 }
 
-export function streetShadows(exterior:T.Group,dir:T.Vector3){
+export function streetShadows(exterior:T.Group,dir:T.Vector3,range:T.IUniform<number>){
   const light=new T.DirectionalLight(0xffffff,0)
   const {shadow,target}=light
-  const radius=halfSpan*surveyScale
+  let halfSpan=0
   light.castShadow=true
   // Zero intensity excludes this cascade from standard materials and lets
   // sunlight() identify it regardless of Three's light sorting order.
   shadow.intensity=0
   shadow.autoUpdate=false
-  Object.assign(shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:356*surveyScale})
-  shadow.camera.updateProjectionMatrix()
+  shadow.camera.near=.1
+  shadow.camera.far=356*surveyScale
+  function bias(){
+    const texel=2*halfSpan*surveyScale/shadow.mapSize.width
+    shadow.normalBias=texel*.55
+    shadow.bias=-texel*.45/shadow.camera.far
+  }
+  function distance(metres:number){
+    const next=metres/surveyMetres
+    if(halfSpan && next===range.value)return
+    range.value=next
+    // Reserve room for the 4 m recenter threshold, texel snapping and PCF.
+    halfSpan=next+.5
+    const r=halfSpan*surveyScale
+    Object.assign(shadow.camera,{left:-r,right:r,top:r,bottom:-r})
+    shadow.camera.updateProjectionMatrix()
+    bias()
+    shadow.needsUpdate=true
+  }
+  distance(defaultShadowDistance)
   exterior.add(light,target)
   const eye=new T.Vector3(),lastDir=new T.Vector3()
   const right=new T.Vector3(),up=new T.Vector3()
   return {
+    distance,
     resize(size:number){
       shadowSize(light,Math.max(1024,size/2))
-      const texel=2*radius/shadow.mapSize.width
-      shadow.normalBias=texel*.55
-      shadow.bias=-texel*.45/shadow.camera.far
+      bias()
     },
     invalidate(){shadow.needsUpdate=true},
     soften(soft:boolean){shadow.radius=soft?1.3:.25},

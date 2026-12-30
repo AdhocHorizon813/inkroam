@@ -4,20 +4,27 @@ import { bankZ } from './survey'
 
 const {smoothstep,lerp}=T.MathUtils
 
-// Sample the actual south-bank triangles, both before and after road grading.
-function gradeRoad(grid:T.PlaneGeometry){
+// Both shores use the same triangle diagonal. Read positions live so the
+// south bank also follows the road after grading.
+export function terrainSampler(grid:T.PlaneGeometry,side:number,shore:number){
   const {width,height,widthSegments:cols,heightSegments:rows}=grid.parameters
   const p=grid.getAttribute('position')
-  const col=(x:number)=>cols*(.5-x/width)
-  const row=(z:number)=>(bankZ-z)*rows/height
+  const col=(x:number)=>cols*(.5+side*x/width)
+  const row=(z:number)=>side*(z-shore)*rows/height
   const stride=cols+1
   function ground(x:number,z:number){
     const u=col(x),v=row(z)
+    if(u<0 || u>=cols || v<0 || v>=rows)return -Infinity
     const i=Math.floor(v)*stride+Math.floor(u)
     const a=u%1,b=v%1,upper=a+b<1
     return p.getY(upper?i:i+stride+1)*Math.abs(1-a-b)
       +p.getY(i+1)*(upper?a:1-b)+p.getY(i+stride)*(upper?b:1-a)
   }
+  return {p,col,row,stride,ground}
+}
+
+function gradeRoad(grid:T.PlaneGeometry){
+  const {p,col,row,stride,ground}=terrainSampler(grid,-1,bankZ)
   const waypoints=[
     [0,188],[-59,197],[-108,212],[-158,211],[-207,233],[-246,227],
     [-283,245],[-263,262],[-169,241],[-108,253],[-53,237],[3,241],

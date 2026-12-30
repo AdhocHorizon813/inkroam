@@ -282,11 +282,14 @@ export const summerClouds=`
       float forward=smoothstep(1.1,5.,phase);
       vec3 ambient=mix(vec3(.104,.171,.286),vec3(.38,.46,.59),.58*medium.y+.42*lift);
       ambient=mix(ambient*skyLight,vec3(.022,.032,.069),night);
-      float direct=dot(beam,vec3(.93*phase,.40,.13))*(.58+.51*powder);
-      direct+=thin*beam.x*forward*.62;
+      // Keep forward scattering concentrated in the sunlit skin. A bright
+      // core otherwise washes out the smaller lobes around the silhouette.
+      float direct=dot(beam,vec3(.90*min(phase,2.7),.40,.13))*(.58+.51*powder);
+      direct+=thin*beam.x*forward*2.15;
       vec3 tint=mix(radiance,vec3(dot(radiance,vec3(.24,.65,.11))),.52*dusk*(1.-lift));
-      source=ambient*(.88-.36*cavity+.27*beam.y)
+      source=ambient*(.85-.36*cavity+.27*beam.y)
             +tint*direct*mix(1.,.16+1.18*lift,dusk);
+      source+=dusk*thin*beam.x*lift*vec3(.19,.061,.013);
     }
     float peak=max(source.r,max(source.g,source.b));
     float excess=max(peak-.62,0.);

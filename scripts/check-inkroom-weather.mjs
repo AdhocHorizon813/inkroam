@@ -28,6 +28,12 @@ assert.equal(conditions().autoWeather, false)
 assert.equal(conditions().windowDrops, true)
 assert.equal(conditions({shadowSize:1234}).shadowSize,0)
 assert.equal(conditions({shadowSize:17408}).shadowSize,0)
+assert.equal(conditions({shadowDistance:-5}).shadowDistance,80)
+assert.equal(conditions({shadowDistance:300}).shadowDistance,300)
+for(const key of ['treeWind','lensDrops','streetSnow']){
+  assert.equal(conditions()[key],true)
+  assert.equal(conditions({[key]:false})[key],false)
+}
 assert.deepEqual(shadowSizes,Array.from({length:17},(_,k)=>k*1024))
 for(const shadowSize of shadowSizes){
   const state=conditions({shadowSize})
@@ -101,6 +107,16 @@ for (const label of ['晴天', '雾天', '阵雨', '飘雪', '雨后初晴', '�
   assert.ok(seen.has(label), label)
 }
 const cycle = weatherCycle()
+const winterCycle=weatherCycle()
+winterCycle.set(conditions({snow:true}),0,true)
+const initialSnow=winterCycle.sample(0).frost
+const fullSnow=winterCycle.sample(45000).frost
+assert.ok(fullSnow>initialSnow && initialSnow>0)
+winterCycle.set(conditions({clearingSnow:true}),45000,true)
+assert.equal(winterCycle.sample(45000).frost,fullSnow)
+assert.ok(winterCycle.sample(225000).frost<fullSnow)
+assert.ok(winterCycle.sample(225000).wet>0)
+assert.equal(winterCycle.sample(405000).frost,0)
 cycle.set(conditions(), 0)
 cycle.set(conditions({ rain: true }), 1000)
 assert.equal(cycle.sample(2600).rain, conditions().rainIntensity/2)
@@ -194,6 +210,19 @@ assert.equal(buildings, 7, 'Missing Skydive buildings')
 for (const id of [40, 41, 42]) assert.ok(materials.has(id), 'Missing glass material ' + id)
 
 const loader = createJiti(import.meta.url)
+const {streetShadows}=await loader.import('../app/components/inkroom/bay/shadows.ts')
+const closeGroup=new T.Group(),streetRadius={value:0}
+const streetMap=streetShadows(closeGroup,new T.Vector3(0,1,1).normalize(),streetRadius)
+streetMap.resize(4096)
+const closeShadow=closeGroup.children[0].shadow
+const oldBias=closeShadow.normalBias
+streetMap.distance(200)
+assert.equal(streetRadius.value,20)
+assert.equal(closeShadow.camera.right,20.5*24)
+assert.equal(closeShadow.camera.left,-closeShadow.camera.right)
+assert.equal(closeShadow.mapSize.width,2048)
+assert.ok(closeShadow.normalBias>oldBias)
+assert.equal(closeShadow.needsUpdate,true)
 // A floor crossing the near plane only reads the lower half of the
 // mirror, plus blur padding. Looking up should reject it altogether.
 const { reflectionBand } = await loader.import('../app/components/inkroom/bay/reflection-band.ts')
@@ -540,6 +569,15 @@ const volumePasses = hills.children.filter(m => m.material?.uniforms?.shape)
 const layer = volumePasses.find(m => m.material.uniforms.terrainDepth)
 assert.ok(volumePasses.some(m => m.isPoints) && layer)
 const surfaces = hills.children.find(m => m.isGroup)
+// Check both graded and ungraded banks against the rendered grid.
+const terrainGrids=surfaces.children.filter(m=>m.geometry?.type==='PlaneGeometry')
+assert.equal(terrainGrids.length,2)
+for(const bank of terrainGrids){
+  const p=bank.geometry.getAttribute('position')
+  const mid=Math.floor(p.count/2)
+  assert.ok(Math.abs(mountain.terrain(p.getX(mid),p.getZ(mid))-p.getY(mid))<.001)
+}
+assert.equal(mountain.terrain(0,-60),-Infinity)
 assert.ok(surfaces.children.some(m => m.isInstancedMesh))
 assert.ok(surfaces.children.every(m => !m.material.fragmentShader.includes('mountainAir(')))
 let current = savedTarget

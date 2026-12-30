@@ -216,7 +216,7 @@ export const valleyClouds=`
   vec3 cloudLight(float lunar){
     // Elevated cloud tops catch the sun beyond the local horizon.
     float twilight=smoothstep(-.09,.025,solar.y)*(1.-smoothstep(.025,.19,solar.y));
-    vec3 radiance=mix(sunLight,vec3(.005,.012,.023),lunar);
+    vec3 radiance=mix(sunLight,vec3(.012,.019,.037),lunar);
     radiance+=twilight*horizon*.49;
     radiance+=dusk*vec3(.26,.074,.022)*smoothstep(-.12,-.022,solar.y);
     return radiance;
@@ -229,13 +229,14 @@ export const valleyClouds=`
     // Direct scattering, then two broader lobes with shorter effective
     // path lengths to approximate the light diffused through dense cores.
     vec3 beam=exp(-tau*vec3(1.,.36,.105));
-    float energy=dot(beam,vec3(.75*phase,.235*mix(1.,phase,.24),.102));
+    float forward=smoothstep(1.2,4.6,phase);
+    float energy=dot(beam,vec3(.75*min(phase,2.6),.235*mix(1.,phase,.18),.102));
     // Diffuse skylight enters through the top and through gaps at the
     // base. Local extinction damps the fill without flattening thin edges.
     float diffuse=.55+.32*beam.y+.18*(1.-rho);
     vec3 ambient=mix(lower,upper,smoothstep(.03,.77,h))*diffuse;
     float rim=beam.x*exp(-rho*3.5)*smoothstep(.05,.39,h);
-    vec3 source=ambient+radiance*(energy*(.78+.22*(1.-exp(-rho*5.)))+.26*rim);
+    vec3 source=ambient+radiance*(energy*(.78+.22*(1.-exp(-rho*5.)))+(.21+1.36*forward)*rim);
     // Compress the peak as one value, preserving hue, before the direct
     // sRGB path or a reflection target can clip individual channels.
     float peak=max(source.r,max(source.g,source.b));

@@ -55,6 +55,32 @@ export const rainGlass=`
     vec3 v=(invProjection*vec4(uv*2.-1.,0.,1.)).xyz;
     return eyeAxes*(v/-v.z);
   }
+  // Unlike window beads these stay on the lens when the camera turns.
+  // Stagger impacts and let larger drops accelerate down the glass.
+  vec3 wetLens(vec3 color,vec2 uv){
+    float pixel=1./pixels.y;
+    vec2 aspect=vec2(pixels.x/pixels.y,1.);
+    vec2 grid=uv*aspect*8.;
+    vec3 seed=beadHash(floor(grid)+57.);
+    float clock=glass.z*(.18+.26*seed.y)+seed.z;
+    vec3 h=beadHash(floor(grid)+floor(clock)*3.19);
+    float age=fract(clock);
+    float coverage=smoothstep(.005,.13,glass.y)*smoothstep(h.z-.09,h.z+.07,.06+.46*glass.y);
+    coverage*=smoothstep(.0,.05,age)*(1.-smoothstep(.59,1.,age));
+    if(coverage<.002)return color;
+    vec2 delta=(fract(grid)-.5-.54*(h.xy-.5))*.125;
+    float radius=.0026+.0092*seed.x*seed.x;
+    delta.y+=radius*(age*age*1.43-.52);
+    vec3 bead=lensDrop(delta,vec2(radius,radius*(1.+.48*age)),pixel,coverage);
+    if(bead.z<.002)return color;
+    vec2 tap=clamp(uv-bead.xy*.029/aspect,vec2(.001),vec2(.999));
+    vec3 refracted=textureLod(image,tap,.75).rgb;
+    vec2 glint=bead.xy-vec2(-.24,.48);
+    float shine=exp(-dot(glint,glint)*35.);
+    float rim=smoothstep(.38,1.,dot(bead.xy,bead.xy));
+    vec3 highlight=mix(vec3(.82,.91,1.),vec3(.18,.25,.49),night);
+    return mix(color,refracted*(.94-.41*rim)+highlight*(.77*shine+.064*rim),.89*bead.z);
+  }
   vec3 wetPane(vec3 color,vec2 uv,vec3 viewPos){
     vec3 ray=panePoint(uv);
     float distanceZ=(eye.z+6.5)/max(.0001,-ray.z);

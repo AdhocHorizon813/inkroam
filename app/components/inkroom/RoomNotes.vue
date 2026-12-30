@@ -5,18 +5,21 @@ import RoomCompare from './RoomCompare.vue'
 import { selectedText, highlightNotes, type Annotation, type Excerpt } from './annotations'
 import type { Edition, Place } from './pages'
 const props=defineProps<{path:string;privateNote:boolean;overlay:HTMLElement;edition:Edition;open:boolean;reading:boolean;first:number;last:number}>()
-const emit=defineEmits<{close:[];jump:[index:number];turn:[dir:number];status:[label:string]}>()
+const emit=defineEmits<{close:[];jump:[index:number];turn:[dir:number];status:[label:string];resize:[]}>()
 const key='inkroom-marks:'+props.path
 const foldKey='inkroom-folds:'+props.path
 const folds=shallowRef<Place[]>([])
 const foldedPages=computed(()=>[...new Set(folds.value.map(p=>props.edition.find(p)))].sort((a,b)=>a-b))
 const focusLabel=ref('')
 const compared=ref(false)
+const paired=ref(false)
 const drawer=ref<HTMLElement>()
 defineExpose({drawer})
 const notes=shallowRef<Annotation[]>([])
 const selection=shallowRef<Excerpt[]>([])
 const mode=ref<'paper'|'marks'|'compare'|'focus'>('paper')
+const wide=computed(()=>paired.value && mode.value==='compare')
+watch(wide,()=>{if(props.open)emit('resize')},{flush:'post'})
 const comment=ref('')
 const mountedPaper=ref(false)
 const error=ref(false)
@@ -99,7 +102,7 @@ function add(){
 }
 </script>
 <template>
-  <aside ref="drawer" :inert="!open" class="ir-notes" aria-label="阅读随记">
+  <aside ref="drawer" :inert="!open" class="ir-notes" :class="{'ir-paired':wide}" aria-label="阅读随记">
     <header>
       <button :aria-pressed="mode==='paper'" @click="mode='paper'">草稿纸</button>
       <button :aria-pressed="mode==='marks'" @click="mode='marks'">批注 {{ notes.length||'' }}</button>
@@ -108,7 +111,13 @@ function add(){
       <button aria-label="关闭随记" @click="$emit('close')">✕</button>
     </header>
     <SketchPad v-if="open || mountedPaper" v-show="mode==='paper'" :path="path" :private-note="privateNote" @error="error=true" />
-    <RoomCompare v-if="compared" :class="{'ir-offstage':mode!=='compare'}" :inert="mode!=='compare'" :path="path" />
+    <div v-if="compared" class="ir-comparisons" :class="{'ir-offstage':mode!=='compare'}" :inert="mode!=='compare'">
+      <button class="pair-toggle" :aria-pressed="paired" @click="paired=!paired">{{ paired?'关闭第二本':'＋ 并排对照第二本' }}</button>
+      <div class="ir-columns">
+        <RoomCompare :path="path" aria-label="第一本对照书" />
+        <RoomCompare v-if="paired" :path="path" aria-label="第二本对照书" />
+      </div>
+    </div>
     <RoomFocus v-show="mode==='focus'" :reading="reading" :private-note="privateNote" @error="error=true" @status="focusLabel=$event;emit('status',$event)" />
     <section v-show="mode==='marks'" class="marks">
       <div class="fold-list">折角
@@ -156,6 +165,13 @@ function add(){
 .ir-notes[inert]{transform:translateX(100%);opacity:0;visibility:hidden;pointer-events:none}
 .ir-notes{position:absolute;z-index:4;inset:0 0 0 auto;width:var(--pad);box-sizing:border-box;padding:12px;display:flex;flex-direction:column;background:#e8dfcf;color:#43352d;font:14px/1.55 system-ui,sans-serif;box-shadow:0 0 32px #170f0d42}
 .ir-notes>.ir-offstage{position:absolute;visibility:hidden;pointer-events:none;inset:0}
+.ir-comparisons{display:flex;flex-direction:column;min-height:0;flex:1}
+.ir-comparisons .pair-toggle{align-self:flex-start;font-size:.93em}
+.ir-columns{display:flex;gap:10px;flex:1;min-height:0}
+.ir-columns>.compare{min-width:0}
+@media(min-aspect-ratio:1/1) and (min-width:760px){
+  .ir-notes.ir-paired{width:min(64vw,1080px)}
+}
 .ir-notes>:is(header,footer){display:flex;align-items:center;gap:4px}
 .ir-notes>header button:last-child,.ir-notes>footer small{margin-left:auto}
 .ir-notes button{background:transparent;border-radius:8px;padding:7px 10px}

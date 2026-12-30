@@ -76,6 +76,10 @@ const fragmentShader=`
         trust*=1.-smoothstep(.012,.043,abs(expected-past));
         // A short flash should not reset jitter on unrelated sky pixels.
         trust*=1.-smoothstep(.005,.06,flashChange*mean.z);
+        // Keep history on static views, fade it with screen motion during
+        // turns and near-cloud passes before reaching the hard camera cut.
+        vec2 travel=uv-gl_FragCoord.xy/vec2(textureSize(previousCloud,0));
+        trust*=1.-.82*smoothstep(.005,.068,length(travel));
         air=mix(air,old,.74*trust);
       }
     }
@@ -122,6 +126,7 @@ export function cloudHistory(state:BayWeather){
   let last=-Infinity,quality=-1,cover=0,night=0,focal=0,cumulus=0,drop=0
   return {
     uniforms,
+    invalidate(){last=-Infinity;quality=-1},
     select(camera:T.Camera){
       uniforms.useCloudBuffer.value=camera===main
     },

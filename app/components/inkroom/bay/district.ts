@@ -2,6 +2,7 @@ import * as T from 'three'
 import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
 import { glazingGLSL, roofMap } from './glazing'
 import { hinterland } from './highlands'
+import { walkingSurface } from './ground'
 import { streetTrees, treeRecord } from './street-trees'
 import { puddleMap } from './puddles'
 import { surveyGLSL, bankZ, waterLevel } from './survey'
@@ -127,6 +128,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       uniform float linked;
       uniform sampler2D pools,retention;
       uniform bool puddleReflections;
+      uniform bool streetSnow;
       uniform float dampFilm;
       uniform float emission[${emission.length}];
       uniform vec3 sunDir,leaves;
@@ -297,8 +299,20 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
               color=mix(color,mix(.67*color,reflectedSky,fresnel),puddle);
             }
           }else color=mix(color,color*.58+sky*(.07+.26*glass),damp);
-          color=mix(color,vec3(.78,.86,.95)*skyLight*(.86-.73*night)+sunLight*sun*.33,
-            climate.w*upward*(id==18 ? .32 : .88));
+          if(streetSnow && climate.w>0. && upward>0.){
+            float cover=climate.w*(id==18 ? .35 : .92);
+            if(distanceToEye<40. && (id==17 || id==18 || id==19)){
+              // Stationary drifts fill joints and low spots first. Asphalt
+              // stays exposed longer than the footpath and planting beds.
+              float drift=noise(world.xz*.42);
+              float hollow=textureLod(retention,world.xz*.25,0.).r;
+              float load=climate.w*(id==18?.69:1.)+.21*hollow+.013*groove;
+              float snow=smoothstep(.06,.73,load+.63*(drift-.5))*smoothstep(0.,.25,climate.w);
+              cover=mix(snow,cover,smoothstep(22.,40.,distanceToEye));
+              puddle*=1.-cover;
+            }
+            color=mix(color,vec3(.78,.86,.95)*skyLight*(.86-.73*night)+sunLight*sun*.33,cover*upward);
+          }
         }
         color=mix(color,sky,airDepth*(.003+haze*haze*.245));
         if(cumulus>0. && distanceToEye*climate.y<7.)color=throughCumulus(color,-v,distanceToEye);
@@ -411,6 +425,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
   place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose();retention.dispose()}
   const prepareTrees=streetTrees(detailed,records,sites,state)
   return {...mountain,prepareTrees,
+    walkFloor:walkingSurface(records,mountain.terrain),
     treeStyle(original:boolean){
       classic.visible=original
       detailed.visible=!original

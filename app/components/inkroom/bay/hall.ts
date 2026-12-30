@@ -269,6 +269,11 @@ export function hall(group:T.Group,shore:Shore) {
   group.add(sun,fill,lamp,lamp.target)
   return {
     library,row,shelves,
+    walkFloor:bay.walkFloor,
+    invalidate(){
+      light.invalidate()
+      bay.invalidate()
+    },
     focusShadows:readingShadows(sun),
     turnShadows:turnShadows(sun,lamp),
     decorate:decor.decorate,

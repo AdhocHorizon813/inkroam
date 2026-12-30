@@ -22,6 +22,8 @@ export type PrecisionKey=keyof typeof precisionLabels
 export const precisions=[25,50,75,100] as const
 export type Precision=typeof precisions[number]
 export const shadowSizes=Array.from({length:17},(_,i)=>i*1024)
+export const shadowDistances=Array.from({length:29},(_,i)=>20+i*10)
+export const defaultShadowDistance=80
 export type ShadowSize=typeof shadowSizes[number]
 export function shadowResolution(size:ShadowSize,level:number,bay:boolean,limit:number){
   const automatic=(bay?1024:512)*2**level
@@ -29,6 +31,7 @@ export function shadowResolution(size:ShadowSize,level:number,bay:boolean,limit:
 }
 export const performanceLabels={
   contactShadows:'接触阴影',traffic:'城市车流',windowDrops:'玻璃雨滴',
+  lensDrops:'室外镜头雨滴',treeWind:'街树随风摆动',streetSnow:'街面积雪',
   pedestrians:'滨江行人',aircraft:'远处航班',shoreWaves:'岸边涟漪',steam:'杯中热气',
   softShadows:'软阴影',gtao:'GTAO 环境遮蔽',reflections:'湿地倒影',exposure:'自动曝光',dof:'摄影景深',
   seasons:'四季植被',classicTrees:'原版多面体树',festivals:'节日灯饰',fireworks:'跨年烟花',weatherMemory:'天气记忆',
@@ -38,6 +41,7 @@ export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWea
   snowIntensity:typeof intensities[number]['rate']
   visibility:typeof visibilities[number]
   shadowSize:ShadowSize
+  shadowDistance:number
 }
 function precision(value:unknown){
   return precisions.find(p=>p===value)??100
@@ -56,11 +60,15 @@ export function conditions(saved?:Partial<Conditions>):Conditions{
     seasons:saved?.seasons!==false,festivals:saved?.festivals!==false,fireworks:saved?.fireworks!==false,
     weatherMemory:saved?.weatherMemory!==false,
     windowDrops:saved?.windowDrops!==false,
+    lensDrops:saved?.lensDrops!==false,
+    treeWind:saved?.treeWind!==false,
+    streetSnow:saved?.streetSnow!==false,
     autoWeather:saved?.autoWeather===true,
     rainIntensity:intensity(saved?.rainIntensity),
     snowIntensity:intensity(saved?.snowIntensity),
     visibility:visibilities.find(m=>m===saved?.visibility)??3750,
     shadowSize:shadowSizes.find(n=>n===saved?.shadowSize)??0,
+    shadowDistance:shadowDistances.find(n=>n===saved?.shadowDistance)??defaultShadowDistance,
     cloudPrecision:precision(saved?.cloudPrecision),
     // Older profiles had one precision for both volume passes.
     mountainPrecision:precision(saved?.mountainPrecision===undefined ? saved?.cloudPrecision : saved.mountainPrecision),

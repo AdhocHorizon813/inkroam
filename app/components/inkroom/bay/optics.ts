@@ -28,6 +28,7 @@ export function exposureMeter(image:T.Texture){
   }))
   quad.frustumCulled=false
   return {
+    invalidate(){last=0},
     update(renderer:T.WebGLRenderer,screen:T.Camera,size:T.Vector2){
       const now=performance.now()
       uniforms.adapt.value=last?1-Math.exp(-(now-last)/460):1

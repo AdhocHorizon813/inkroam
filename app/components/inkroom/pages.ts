@@ -193,7 +193,7 @@ function splitBlock(block: HTMLElement, space: number) {
   return { rest, count }
 }
 
-export async function paginate(body: HTMLElement, title: string, date: string, size: number, stage: HTMLElement, signal: AbortSignal, svgBackground=true) {
+export async function paginate(body: HTMLElement, title: string, date: string, size: number, stage: HTMLElement, signal: AbortSignal, svgBackground=true, textures=true) {
   const originals = sourceBlocks(body)
   const tree = el('div', 'ir-page')
   tree.lang = body.closest('[lang]')?.getAttribute('lang') || 'zh-CN'
@@ -201,8 +201,16 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
   const probe = el('div', 'ir-flow')
   tree.append(probe)
   const disclosures: HTMLElement[] = []
-  const blocks = originals.map((source, index) => printBlock(source, index, disclosures))
+  const blocks:HTMLElement[] = []
+  let lastYield=performance.now()
+  async function yieldFrame(){
+    await new Promise(resolve=>setTimeout(resolve,0))
+    signal.throwIfAborted()
+    lastYield=performance.now()
+  }
   for (const [index,source] of originals.entries()) {
+    if(performance.now()-lastYield>12)await yieldFrame()
+    blocks.push(printBlock(source,index,disclosures))
     if (!source.matches('.article-diagram')) continue
     const code=source.querySelector('.article-diagram__panel code')?.textContent
     if (code) await diagramImage(blocks[index]!,code,signal)
@@ -212,24 +220,34 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
   blocks.unshift(opener)
   probe.append(...blocks)
   stage.append(tree)
-  await Promise.all([...tree.querySelectorAll('img')].map(async img => {
-    try { await img.decode() } catch { img.replaceWith(img.alt || '图片请在原文查看') }
-  }))
+  const images=tree.querySelectorAll('img')
+  let pending=0
+  async function decode(){
+    while(pending<images.length){
+      signal.throwIfAborted()
+      const img=images[pending++]!
+      try { await img.decode() } catch { img.replaceWith(img.alt || '图片请在原文查看') }
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(images.length,4)},decode))
   signal.throwIfAborted()
   void tree.offsetHeight
   await document.fonts.ready
   signal.throwIfAborted()
   // Font discovery needs computed styles while the probe is still attached.
-  const fontEmbedCSS = tree.querySelector('.katex')
+  const fontEmbedCSS = textures && tree.querySelector('.katex')
     ? await getFontEmbedCSS(tree, { preferredFontFormat: 'woff2' }).catch(() => '') : ''
   signal.throwIfAborted()
-  for (const eq of tree.querySelectorAll<HTMLElement>('.katex-display,table,pre')) {
-    if (eq.scrollWidth > probe.clientWidth) {
-      eq.style.zoom = String((probe.clientWidth - 4) / eq.scrollWidth)
-      eq.dataset.detail = ''
-    }
-  }
   const columnWidth = probe.clientWidth
+  const oversized=Array.from(tree.querySelectorAll<HTMLElement>('.katex-display,table,pre'),
+    eq=>({eq,width:eq.scrollWidth})).filter(item=>item.width>columnWidth)
+  for(const {eq,width} of oversized){
+    eq.style.zoom=String((columnWidth-4)/width)
+    eq.dataset.detail=''
+  }
+  // All regular blocks are flow roots at the final column width. Measure
+  // together, then read layout only when splitting or resizing an insert.
+  const heights=blocks.map(block=>block.getBoundingClientRect().height)
   tree.remove()
   const pages: Leaf[] = []
   const anchors = new Map<string, number>()
@@ -245,24 +263,22 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
     return flow
   }
   let flow = add({ block: -1, offset: 0 })
-  let lastYield = performance.now()
+  let usedHeight=0
+  lastYield = performance.now()
   for (let i = 0; i < blocks.length; i++) {
     const block = i - 1
     let offset = 0
     let part = blocks[i]!
     while (true) {
       signal.throwIfAborted()
-      if (performance.now() - lastYield > 24) {
-        await new Promise(resolve => setTimeout(resolve, 0))
-        signal.throwIfAborted()
-        lastYield = performance.now()
-      }
+      if(performance.now()-lastYield>12)await yieldFrame()
       const heading = part.firstElementChild?.matches('h1,h2,h3,h4')
       part.dataset.irOffset=String(offset)
       flow.append(part)
-      const y = part.getBoundingClientRect().top - flow.getBoundingClientRect().top
+      const y = flow.children.length===1 ? 0 : usedHeight
       const room = capacity - y
-      const measured = part.getBoundingClientRect().height
+      const measured = part===blocks[i] ? heights[i]! : part.getBoundingClientRect().height
+      usedHeight=y+measured+(part===opener?size:0)
       const height = measured > capacity && flow.children.length === 1
         ? fitPlot(part, capacity, measured) : measured
       if (height + (heading ? size * 3.6 : 0) > room + .5) {
@@ -305,8 +321,9 @@ export async function paginate(body: HTMLElement, title: string, date: string, s
           flow = add({ block, offset })
           continue
         }
+        usedHeight=flow.getBoundingClientRect().height
       }
-      if (heading) chapters.push({ text: originals[block]?.innerText || title, page: pages.length - 1 })
+      if (heading) chapters.push({ text: originals[block]?.textContent?.trim() || title, page: pages.length - 1 })
       break
     }
   }
