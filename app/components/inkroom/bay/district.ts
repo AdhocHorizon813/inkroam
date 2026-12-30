@@ -2,6 +2,7 @@ import * as T from 'three'
 import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
 import { glazingGLSL, roofMap } from './glazing'
 import { hinterland } from './highlands'
+import { streetTrees, treeRecord } from './street-trees'
 import { puddleMap } from './puddles'
 import { surveyGLSL, bankZ, waterLevel } from './survey'
 import { shadowFragment, shadowVertex, castCoordinates, receiveSun } from './shadows'
@@ -66,8 +67,14 @@ function chamferedBox(){
 export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>;damp:T.IUniform<number>},skyCapture:T.Texture){
   const mountain=hinterland(group,state)
   const records=new Int16Array(model)
+  const sites:number[]=[]
   const counts=[0,0,0,0,0,0,0]
   for(let i=0;i<records.length;i+=8){
+    if(treeRecord(records,i)){
+      sites.push(i)
+      i+=24
+      continue
+    }
     const k=records[i]!&255
     counts[k]=counts[k]!+1
   }
@@ -302,24 +309,28 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         #include <colorspace_fragment>
       }`,
   })
-  function place(mesh:T.Mesh){
+  function place(mesh:T.Mesh,parent=group){
     mesh.rotation.x=-Math.PI/2
     mesh.position.set(0,waterLevel,bankZ)
     mesh.scale.set(2,2,2.65)
     mesh.castShadow=true
     receiveSun(mesh)
-    group.add(mesh)
+    parent.add(mesh)
+    return mesh
+  }
+  function batch(geo:T.BufferGeometry,count:number,parent=group){
+    geo.setAttribute('surfaceId',new T.InstancedBufferAttribute(new Float32Array(count),1))
+    const mesh=new T.InstancedMesh(geo,material,count)
+    place(mesh,parent)
     return mesh
   }
   const meshes=[new T.BoxGeometry(),chamferedBox(),new T.CylinderGeometry(1,1,1,6),
-    null,new T.IcosahedronGeometry(.5,0)].map((geo,k)=>{
-    if(!geo)return null
-    const count=counts[k]!
-    geo.setAttribute('surfaceId',new T.InstancedBufferAttribute(new Float32Array(count),1))
-    const mesh=new T.InstancedMesh(geo,material,count)
-    place(mesh)
-    return mesh
-  })
+    null,new T.IcosahedronGeometry(.5,0)].map((geo,k)=>geo && counts[k]?batch(geo,counts[k]!):null)
+  const classic=new T.Group(),detailed=new T.Group()
+  classic.visible=false
+  group.add(classic,detailed)
+  const trunks=batch(new T.CylinderGeometry(1,1,1,6),sites.length,classic)
+  const crowns=batch(new T.IcosahedronGeometry(.5,0),sites.length*3,classic)
   // Paired cross sections share vertices along each sweep. No overlapping
   // boxes, cracks on the outside of bends, or normals broken at each joint.
   // Blender facade faces join the ribbon mesh, with no per-building draw calls.
@@ -336,11 +347,14 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
   const anchor=new T.Vector3(),localScale=new T.Vector3(1/20,1/20,1/26.5).multiplyScalar(1/128)
   const index=counts.map(()=>0)
   let pair=0
+  let tree=-1
   for(let i=0;i<records.length;i+=8){
+    if(i===sites[tree+1])tree++
+    const part=tree<0?4:(i-sites[tree]!)/8
     const kind=records[i]!&255
     let id=records[i]!>>8
-    const j=index[kind]!
-    index[kind]=j+1
+    const j=part===0?tree:part<4?tree*3+part-1:index[kind]!
+    if(part>=4)index[kind]=j+1
     if(kind===5){
       anchor.fromArray(records,i+1).multiplyScalar(1/256)
       continue
@@ -369,7 +383,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       if(flag<0)faces.push(v-2,v-1,v)
       continue
     }
-    const mesh=meshes[kind]!
+    const mesh=part===0?trunks:part<4?crowns:meshes[kind]!
     if(kind===2){
       // Light the diagonal braces on the taller atriums and the lanterns
       // already modelled on each quay. Leave structural piers unlit.
@@ -395,5 +409,11 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
   surface.setIndex(faces)
   surface.computeVertexNormals()
   place(new T.Mesh(surface,material)).userData.disposeRoom=()=>{pools.dispose();roofs.dispose();retention.dispose()}
-  return mountain
+  const prepareTrees=streetTrees(detailed,records,sites,state)
+  return {...mountain,prepareTrees,
+    treeStyle(original:boolean){
+      classic.visible=original
+      detailed.visible=!original
+    },
+  }
 }

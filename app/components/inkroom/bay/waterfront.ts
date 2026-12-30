@@ -197,6 +197,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     prepareClouds:history.update,
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
       drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
+      if(!sky.classicTrees)mountain.prepareTrees(camera,sky.contactShadows)
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
@@ -213,6 +214,11 @@ export function waterfront(group:T.Group,shore:Shore) {
       streets.resize(size)
     },
     conditions(value:Conditions,instant=false){
+      if(sky.classicTrees!==value.classicTrees){
+        mountain.treeStyle(value.classicTrees)
+        key.shadow.needsUpdate=true
+        streets.invalidate()
+      }
       sky=conditions(value)
       const ms=Date.now()
       cycle.set(sky,ms,instant)

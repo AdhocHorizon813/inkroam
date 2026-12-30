@@ -140,6 +140,7 @@ export function streetShadows(exterior:T.Group,dir:T.Vector3){
       shadow.normalBias=texel*.55
       shadow.bias=-texel*.45/shadow.camera.far
     },
+    invalidate(){shadow.needsUpdate=true},
     soften(soft:boolean){shadow.radius=soft?1.3:.25},
     update(renderer:T.WebGLRenderer,camera:T.Camera){
       exterior.worldToLocal(camera.getWorldPosition(eye))

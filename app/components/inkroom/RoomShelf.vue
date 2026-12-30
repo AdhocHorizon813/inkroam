@@ -42,6 +42,19 @@ const bounds=computed(()=>({
 }))
 let observer:ResizeObserver
 let disposed=false
+let drag:{id:number;x:number;y:number;gain:number}|undefined
+function grab(e:PointerEvent){
+  if(!e.isPrimary || e.button!==0 || opening.value)return
+  const area=e.currentTarget as HTMLElement
+  area.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,gain:2*Math.PI/Math.max(280,Math.min(area.clientWidth,area.clientHeight)*.9)}
+}
+function rotate(e:PointerEvent){
+  if(drag?.id!==e.pointerId || opening.value)return
+  reversed.value=props.scene.inspect((e.clientX-drag.x)*drag.gain,(e.clientY-drag.y)*drag.gain)
+  drag.x=e.clientX
+  drag.y=e.clientY
+}
 async function load(){
   failed.value=false
   loading.value=true
@@ -67,6 +80,7 @@ onMounted(()=>{
 onBeforeUnmount(()=>{disposed=true;observer.disconnect()})
 watch([term,category],()=>{index.value=0})
 watch(row,books=>{
+  drag=undefined
   chosen.value=focus.value=-1
   props.scene.shelve(books)
 })
@@ -77,6 +91,7 @@ function highlight(i:number){
 }
 function pick(i:number){
   if(opening.value)return
+  drag=undefined
   reversed.value=false
   navError.value=false
   const last=chosen.value
@@ -101,9 +116,9 @@ async function openBook(){
   if(!book || opening.value)return
   opening.value=true
   navError.value=false
-  if(reversed.value){
-    reversed.value=false
-    props.scene.reverse(false)
+  drag=undefined
+  reversed.value=false
+  if(props.scene.reverse(false)){
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,500))
     if(disposed)return
   }
@@ -115,7 +130,16 @@ async function openBook(){
   finally{if(navError.value)opening.value=false}
 }
 function key(e:KeyboardEvent){
-  if(e.target instanceof HTMLInputElement || e.altKey || e.metaKey || e.ctrlKey || selected.value)return
+  if(e.target instanceof HTMLInputElement || e.altKey || e.metaKey || e.ctrlKey || opening.value)return
+  if(selected.value){
+    const x=Number(e.key==='ArrowRight')-Number(e.key==='ArrowLeft')
+    const y=Number(e.key==='ArrowDown')-Number(e.key==='ArrowUp')
+    if(x || y){
+      e.preventDefault()
+      reversed.value=props.scene.inspect(x*Math.PI/12,y*Math.PI/12)
+    }
+    return
+  }
   if(e.key==='ArrowLeft' || e.key==='ArrowRight'){
     e.preventDefault()
     const dir=e.key==='ArrowLeft'?-1:1
@@ -130,6 +154,8 @@ function key(e:KeyboardEvent){
 
 <template>
   <section ref="container" class="ir-shelf" aria-label="江湾藏书" tabindex="-1" @keydown="key">
+    <div v-if="selected" class="ir-inspect" @pointerdown="grab" @pointermove="rotate"
+      @lostpointercapture="drag=undefined" />
     <div class="ir-toolbar ir-top">
       <button class="ir-glass ir-leave" :disabled="opening" @click="emit('leave')">← 返回</button>
       <div v-if="!selected" class="ir-glass ir-tools" :class="{'is-searching':searching}" aria-label="书架分类">
@@ -162,6 +188,7 @@ function key(e:KeyboardEvent){
         <strong>{{ current?.title || '江湾藏书' }}</strong>
         <small v-if="current">{{ current.path===route.path?'正在读 · ':'' }}{{ current.date.slice(0,10) }}{{ current.readingTime?' · '+current.readingTime:'' }}{{ current.progress!=null?' · 已读 '+current.progress+'%':'' }}</small>
         <small v-else-if="row.length">共 {{ filtered.length }} 册 · 轻点书脊取书</small>
+        <small v-if="selected">拖动或用方向键旋转书本</small>
       </div>
       <div v-if="selected" class="ir-toolbar ir-glass ir-tools">
         <button :disabled="opening" @click="pick(-1)">放回书架</button>
@@ -180,6 +207,8 @@ function key(e:KeyboardEvent){
 <style scoped>
 .ir-shelf { position:absolute;inset:0;z-index:3;outline:none;background:linear-gradient(#0c08063b,transparent 20% 72%,#0e0907bb); }
 .ir-shelf .ir-top {gap:6px}
+.ir-inspect {position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none}
+.ir-inspect:active {cursor:grabbing}
 .ir-shelf .search-toggle {display:grid;place-items:center;padding:0}
 .ir-shelf input { box-sizing:border-box;min-width:0;width:clamp(120px,18vw,188px);background:#0002;color:inherit;font:inherit;border:0;border-radius:20px;padding:9px 12px;margin:0 3px; }
 .ir-shelf .shelf-search-enter-active,.ir-shelf .shelf-search-leave-active {transition:width .24s ease,opacity .18s,padding .24s,margin .24s}

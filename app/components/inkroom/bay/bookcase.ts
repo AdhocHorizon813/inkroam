@@ -168,7 +168,12 @@ export function bookcase(parent:T.Group){
   const ribbon=new T.MeshStandardMaterial({color:0xce2424,emissive:0x73120c})
   const materials:T.MeshStandardMaterial[]=[]
   let hover=-1, selected=-1
-  let spin=0,flipped=false
+  const up=new T.Vector3(0,1,0)
+  const front=new T.Quaternion().setFromAxisAngle(up,-1.42)
+  const back=new T.Quaternion().setFromAxisAngle(up,-1.42-Math.PI)
+  const orientation=front.clone(),target=front.clone(),identity=new T.Quaternion()
+  const delta=new T.Quaternion(),angles=new T.Euler(),normal=new T.Vector3()
+  let dragged=false
   function reset(){
     for(const face of [cover,reverse]){
       face.removeFromParent()
@@ -179,7 +184,7 @@ export function bookcase(parent:T.Group){
     materials.length=books.length=0
     root.clear()
     hover=selected=-1
-    spin=0;flipped=false
+    dragged=false
   }
   function populate(entries:ShelfEntry[],pitch:number){
     reset()
@@ -218,11 +223,11 @@ export function bookcase(parent:T.Group){
   }
   function select(index:number){
     selected=index
-    flipped=false
     hover=-1
     const item=books[index]
     if(!item)return
-    spin=0
+    orientation.copy(front)
+    target.copy(front)
     for(const face of [cover,reverse]){
       const texture=jacket(item.entry,true,face===reverse)
       face.material.map?.dispose()
@@ -232,9 +237,12 @@ export function bookcase(parent:T.Group){
     }
   }
   function step(dt:number){
-    const previous=spin
-    spin=T.MathUtils.clamp(flipped?1:0,spin-2*dt,spin+2*dt)
-    let changed=spin!==previous
+    let changed=dragged
+    dragged=false
+    if(selected>=0 && orientation.angleTo(target)>1e-6){
+      orientation.rotateTowards(target,Math.PI*2.3*dt)
+      changed=true
+    }
     books.forEach(({body,home,lift,spine},i)=>{
       // Returning keyboard focus must never pull a shelved book forward.
       spine.emissiveIntensity=hover===i && selected<0?1.16:.76
@@ -245,7 +253,9 @@ export function bookcase(parent:T.Group){
       books[i]!.lift=t
       // Pull the back cover past the boards before pivoting the book.
       const turn=T.MathUtils.smoothstep(t,.43,1)
-      body.rotation.y=(-1.42-Math.PI*T.MathUtils.smoothstep(spin,0,1))*turn
+      if(goal)body.quaternion.identity().slerp(orientation,turn)
+      else if(turn===0)body.quaternion.identity()
+      else body.quaternion.slerp(identity,1-turn/T.MathUtils.smoothstep(lift,.43,1))
       body.position.set(home*(1-turn),.064*turn,-.3+1.22*t+.15*Math.sin(t*Math.PI))
     })
     return changed
@@ -255,7 +265,18 @@ export function bookcase(parent:T.Group){
     cube.dispose();plane.dispose();pages.dispose();cover.material.dispose();reverse.material.dispose();ribbon.dispose()
   }
   return {populate,select,step,reset,hover(index:number){hover=index},
-    reverse(value:boolean){flipped=value},
+    reverse(value:boolean){
+      target.copy(value?back:front)
+      return orientation.angleTo(target)>1e-6
+    },
+    inspect(yaw:number,pitch:number){
+      // Rotate about the viewer's axes even after turning the book upside down.
+      delta.setFromEuler(angles.set(pitch,yaw,0,'YXZ'))
+      orientation.premultiply(delta).normalize()
+      target.copy(orientation)
+      dragged=true
+      return normal.set(1,0,0).applyQuaternion(orientation).z<0
+    },
     take(){
       const map=cover.material.map
       cover.material.map=cover.material.emissiveMap=null

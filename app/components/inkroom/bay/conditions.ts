@@ -31,7 +31,7 @@ export const performanceLabels={
   contactShadows:'接触阴影',traffic:'城市车流',windowDrops:'玻璃雨滴',
   pedestrians:'滨江行人',aircraft:'远处航班',shoreWaves:'岸边涟漪',steam:'杯中热气',
   softShadows:'软阴影',gtao:'GTAO 环境遮蔽',reflections:'湿地倒影',exposure:'自动曝光',dof:'摄影景深',
-  seasons:'四季植被',festivals:'节日灯饰',fireworks:'跨年烟花',weatherMemory:'天气记忆',
+  seasons:'四季植被',classicTrees:'原版多面体树',festivals:'节日灯饰',fireworks:'跨年烟花',weatherMemory:'天气记忆',
 }
 export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWeather',boolean> & Record<PrecisionKey,Precision> & {
   rainIntensity:typeof intensities[number]['rate']
@@ -45,6 +45,7 @@ function precision(value:unknown){
 export function conditions(saved?:Partial<Conditions>):Conditions{
   return {
     contactShadows:saved?.contactShadows!==false,
+    classicTrees:saved?.classicTrees===true,
     traffic:saved?.traffic!==false,
     pedestrians:saved?.pedestrians!==false,
     aircraft:saved?.aircraft!==false,

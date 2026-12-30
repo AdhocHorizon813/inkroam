@@ -493,6 +493,43 @@ const { hinterland } = await loader.import('../app/components/inkroom/bay/highla
 const { trafficLanes } = await loader.import('../app/components/inkroom/bay/lanes.ts')
 const { traffic } = await loader.import('../app/components/inkroom/bay/traffic.ts')
 const model = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+// Match every baked crown to a trunk. Exercise both directions of the
+// transition, including a quality change without moving the camera.
+const {streetTrees,treeRecord} = await loader.import('../app/components/inkroom/bay/street-trees.ts')
+const surveyRecords=new Int16Array(model),sites=[]
+let crowns=0
+for(let i=0;i<surveyRecords.length;i+=8){
+  if(treeRecord(surveyRecords,i))sites.push(i)
+  if((surveyRecords[i]&255)===4)crowns++
+}
+assert.ok(sites.length>0)
+assert.equal(sites.length*3,crowns)
+const grove=new T.Group(),treeEye=new T.PerspectiveCamera(),treeLevel={value:2}
+const prepareTrees=streetTrees(grove,surveyRecords,sites,{...skyState,detail:treeLevel})
+const [trunks,twigs,roots]=grove.children
+const trunkPose=new T.Matrix4()
+trunks.getMatrixAt(0,trunkPose)
+treeEye.position.setFromMatrixPosition(trunkPose)
+prepareTrees(treeEye,true)
+assert.equal(trunks.count,sites.length)
+assert.ok(trunks.castShadow && !twigs.castShadow)
+assert.ok(twigs.count>0 && twigs.count<sites.length)
+assert.equal(twigs.instanceColor.getX(0),1)
+assert.equal(roots.count,twigs.count)
+assert.equal(roots.instanceMatrix,twigs.instanceMatrix)
+prepareTrees(treeEye,false)
+assert.equal(roots.visible,false)
+treeEye.position.y+=13
+prepareTrees(treeEye,true)
+assert.ok(twigs.instanceColor.getX(0)>0 && twigs.instanceColor.getX(0)<1)
+treeLevel.value=0
+prepareTrees(treeEye,true)
+assert.equal(twigs.count,0)
+assert.equal(roots.count,0)
+treeEye.position.y-=13
+prepareTrees(treeEye,true)
+assert.ok(roots.visible && roots.count>0)
+console.log('PASS: InkRoom street trees, distance transitions and root shadows.')
 const hills = new T.Group()
 const mountainPrecision = {value: .5}
 const valleyHeights = {value: null}

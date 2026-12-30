@@ -608,7 +608,14 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
       if(view==='read' && !disposed)refresh(false,true)
     },
     reverse(value:boolean){
-      if(env.id==='bay' && browsing){env.library.reverse(value);dirty=true}
+      if(env.id!=='bay' || !browsing)return false
+      dirty=true
+      return env.library.reverse(value)
+    },
+    inspect(yaw:number,pitch:number){
+      if(env.id!=='bay' || !browsing)return false
+      dirty=true
+      return env.library.inspect(yaw,pitch)
     },
     hitsShelves(e:MouseEvent){
       if(env.id!=='bay' || view!=='room' || duration || busy || flight || browsing)return false
