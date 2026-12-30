@@ -57,7 +57,7 @@ function buildRoom(source:SettingSource) {
 }
 
 export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Callbacks, source:SettingSource) {
-  const renderer=new T.WebGLRenderer({ canvas, antialias:true, logarithmicDepthBuffer:true, powerPreference:'low-power' })
+  const renderer=new T.WebGLRenderer({ canvas, antialias:true, logarithmicDepthBuffer:true, powerPreference:'high-performance' })
   const gl=renderer.getContext()
   const shadowLimit=Math.min(16384,renderer.capabilities.maxTextureSize,
     gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
@@ -368,7 +368,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
     const dt=Math.min(100,now-last)/1000
     if(browsing && env.id==='bay' && env.library.step(reduced.matches?1:dt))dirty=true
     const resting=!motion && !duration && (!drag || !drag.ready || drag.drawn===drag.fraction)
-    if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')) || now-last<1000/[24,36,60][quality]! - 1)) return
+    if(!dirty && resting && (!book || (!flight && (reduced.matches || view==='read')))) return
     const flying=flight?.update(dt)
     if(flight && reduced.matches && !dirty && !flying)return
     elapsed+=Math.min(50,now-last)/1000
