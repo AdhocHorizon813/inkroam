@@ -12,6 +12,7 @@ const shader = {
     color:{value:null}, textureMatrix:{value:null}, tDiffuse:{value:null},
     lampOrigin:{value:new T.Vector3()},deskMin:{value:new T.Vector3()},deskMax:{value:new T.Vector3()},
     contactShadows:{value:true},furnitureMap:{value:null},furnitureArea:{value:new T.Vector4()},
+    objectPCSS:{value:false},
     sunColor:{value:new T.Color()},skyLight:{value:new T.Color()},
     radiance:{value:null}, detail:{value:1}, sunDir:{value:new T.Vector3()},ceilingY:{value:0},direct:{value:0},night:{value:1}, mirror:{value:1},
   },
@@ -118,7 +119,7 @@ const shader = {
       float beam=(1.-smoothstep(ceilingY-.11,ceilingY+.06,aperture.y))*(1.-smoothstep(20.52,20.78,abs(aperture.x)));
       // Only the corresponding direct light is occluded. Reflected light
       // and diffuse skylight stay independent of the desk lamp's shadow.
-      col+=vec3(.128,.084,.056)*(sunColor*direct*sunlight(0.)*beam+deskLight(world));
+      col+=vec3(.128,.084,.056)*(sunColor*direct*streetSunlight(-1.)*beam+deskLight(world));
       col*=grain*(1.-joint*.42);
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
@@ -179,7 +180,8 @@ export function oakFloor(group:T.Group,radiance:T.Texture,floorY:number,ceilingY
       uniforms.deskMin!.value=bounds.min
       uniforms.deskMax!.value=bounds.max
     },
-    contactShadows(enabled:boolean){
+    contactShadows(enabled:boolean,objectPCSS=false){
+      uniforms.objectPCSS!.value=objectPCSS
       lastDraw=-Infinity
       if(enabled && !occlusion){
         occlusion=furnitureOcclusion(furniture,floorY)

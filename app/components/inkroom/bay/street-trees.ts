@@ -2,6 +2,7 @@ import * as T from 'three'
 import { random } from '../landscape'
 import { bankZ, surveyGLSL, surveyScale, waterLevel } from './survey'
 import { castCoordinates, receiveSun, shadowFragment, shadowVertex } from './shadows'
+import { cloudReceiver } from './cloud-shadows'
 import type { BayWeather } from './valley-clouds'
 
 // bay.py writes one upright beam followed by three overlapping leaf masses.
@@ -170,6 +171,7 @@ export function streetTrees(group:T.Group,data:Int16Array,sites:number[],state:B
     uniforms:{...state},side:T.DoubleSide,
     vertexShader:`
       ${shadowVertex}
+      varying vec3 sitePosition;
       attribute float tone;
       attribute vec3 anchor;
       uniform float seconds,windStrength;
@@ -193,11 +195,14 @@ export function streetTrees(group:T.Group,data:Int16Array,sites:number[],state:B
         local=p;
         shade=vec3(tone,instanceColor.g,clamp(p.y,0.,1.));
         dist=length(cameraPosition-world)/${surveyScale.toFixed(1)};
+        sitePosition=world;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader:`
       ${shadowFragment}
+      ${cloudReceiver}
+      varying vec3 sitePosition;
       ${surveyGLSL}
       uniform vec3 leaves,sunDir,sunLight,skyLight,horizon;
       uniform float night,airDepth;
@@ -221,7 +226,7 @@ export function streetTrees(group:T.Group,data:Int16Array,sites:number[],state:B
         color=mix(color,vec3(.72,.80,.89),climate.w*smoothstep(.36,.98,n.y));
         float facing=dot(n,sunDir);
         float direct=max(0.,facing)+(leaf?.23*max(0.,-facing):0.);
-        color*=skyLight*(.45+.16*n.y)*(1.-night*.86)+sunLight*direct*streetSunlight(dist)*1.72;
+        color*=skyLight*(.45+.16*n.y)*(1.-night*.86)+sunLight*direct*streetSunlight(dist)*cloudSun(surveyPoint(sitePosition))*1.72;
         color=mix(color,horizon,.18*airDepth*smoothstep(115.,355.,dist));
         gl_FragColor=vec4(bayFog(color,dist,night,climate.y),1.);
         #include <colorspace_fragment>

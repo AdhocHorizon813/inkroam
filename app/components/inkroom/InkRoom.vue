@@ -16,7 +16,7 @@ import type { createScene, CameraView } from './scene'
 import { vExperimentalGlass, vGlassPresence } from '~/utils/glass-surfaces'
 import { rates, useRoomClock } from './clock'
 import { loadSetting, settings, type Setting } from './settings'
-import { weatherLabels, conditions, toggleEffect, intensities, visibilities, precisions, precisionLabels, performanceLabels, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
+import { weatherLabels, conditions, toggleEffect, intensities, visibilities, precisions, precisionLabels, performanceLabels, cloudShadowSizes, cloudShadowRates, cloudShadowResolution, supportedCloudShadowSize, type Effect, type Precision, type PrecisionKey } from './bay/conditions'
 import { ambienceLabels, startAmbience, type Ambience } from './ambience'
 import { weatherAt } from './bay/weather'
 import './inkroom.css'
@@ -78,6 +78,33 @@ let scene:ReturnType<typeof createScene> | undefined
 let audio:AudioContext | undefined
 const weather=reactive(conditions())
 const shadowLimit=ref(0)
+const cloudShadowMax=computed(()=>cloudShadowSizes.indexOf(supportedCloudShadowSize(16384,shadowLimit.value)))
+const savedCloudShadowIndex=computed(()=>Math.min(cloudShadowMax.value,cloudShadowSizes.indexOf(weather.cloudShadowSize)))
+const cloudShadowIndex=ref(0)
+watch(savedCloudShadowIndex,index=>{cloudShadowIndex.value=index})
+const cloudShadowPixels=computed(()=>cloudShadowResolution(cloudShadowSizes[cloudShadowIndex.value]??0,level.value))
+const cloudShadowLabel=computed(()=>{
+  const pixels=cloudShadowPixels.value
+  return (cloudShadowIndex.value?'':'自动 · ')+pixels+' × '+pixels
+})
+function setCloudShadowSize(){
+  // Resize the render target only once when the slider is released.
+  weather.cloudShadowSize=cloudShadowSizes[cloudShadowIndex.value]??0
+  applyWeather()
+}
+const savedCloudRateIndex=computed(()=>cloudShadowRates.indexOf(weather.cloudShadowRate))
+const cloudRateIndex=ref(savedCloudRateIndex.value)
+watch(savedCloudRateIndex,index=>{cloudRateIndex.value=index})
+const cloudRateLabel=computed(()=>{
+  const rate=cloudShadowRates[cloudRateIndex.value]
+  return rate==='auto'?'自动 · 约 6 FPS':rate==='frame'?'每帧':rate+' FPS'
+})
+function setCloudRate(){
+  const rate=cloudShadowRates[cloudRateIndex.value]
+  if(rate===undefined || rate===weather.cloudShadowRate)return
+  weather.cloudShadowRate=rate
+  applyWeather()
+}
 function setShadowSize(size:typeof weather.shadowSize){
   if(weather.shadowSize===size)return
   weather.shadowSize=size
@@ -667,11 +694,33 @@ onBeforeUnmount(()=>{
           </div>
           <small v-if="level===0">低画质使用预渲染倒影，暂不启用 GTAO、湿地倒影、曝光和景深。</small>
           <small v-else>精度按当前画质计算。画面卡顿时，建议先降低山体云雾精度。</small>
+          <div v-if="weather.cloudShadows" class="ir-visibility">
+            <label for="ir-cloud-shadow-size">积云投影分辨率 <output for="ir-cloud-shadow-size">{{ cloudShadowLabel }}</output></label>
+            <GlassRange>
+              <input id="ir-cloud-shadow-size" v-model.number="cloudShadowIndex" type="range"
+                min="0" :max="cloudShadowMax" step="1" :aria-valuetext="cloudShadowLabel"
+                :style="{ '--ir-fill': cloudShadowIndex/Math.max(1,cloudShadowMax)*100+'%' }"
+                @change="setCloudShadowSize" @pointercancel="cloudShadowIndex=savedCloudShadowIndex">
+            </GlassRange>
+            <small v-if="weather.cloudShadowSize>shadowLimit">已按设备上限显示可用档位，保留原设置。</small>
+            <small v-if="cloudShadowPixels>=3072">云影贴图约占 {{ Math.round(cloudShadowPixels**2*4*4/3/1048576) }} MiB 显存，高档位可能导致卡顿或显存不足。</small>
+            <small v-else>最左为自动，手动档不随画质变化。云层离受光面越远，影子边缘越柔和。</small>
+          </div>
+          <div v-if="weather.cloudShadows" class="ir-visibility">
+            <label for="ir-cloud-shadow-rate">云影更新帧率 <output for="ir-cloud-shadow-rate">{{ cloudRateLabel }}</output></label>
+            <GlassRange>
+              <input id="ir-cloud-shadow-rate" v-model.number="cloudRateIndex" type="range"
+                min="0" :max="cloudShadowRates.length-1" step="1" :aria-valuetext="cloudRateLabel"
+                :style="{ '--ir-fill': cloudRateIndex/(cloudShadowRates.length-1)*100+'%' }"
+                @change="setCloudRate" @pointercancel="cloudRateIndex=savedCloudRateIndex">
+            </GlassRange>
+            <small>只调整云影贴图的刷新频率。高分辨率下调低帧率可减轻负载，但云影移动可能不够连贯。</small>
+          </div>
           <div class="ir-weather" role="group" aria-label="画面效果">
             <div v-for="(label,key) in performanceLabels" :key="key" class="ir-options ir-setting">
               <span>{{ label }}</span>
               <button role="switch" :aria-label="label" :aria-checked="weather[key]"
-                :disabled="level===0 && ['gtao','reflections','exposure','dof'].includes(key)"
+                :disabled="(key==='cloudPCSS' && !weather.cloudShadows) || (level===0 && ['gtao','reflections','exposure','dof'].includes(key))"
                 @click="weather[key]=!weather[key]; applyWeather()"><span /></button>
             </div>
           </div>

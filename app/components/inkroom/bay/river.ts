@@ -6,11 +6,15 @@ import { shadowVertex, castCoordinates, shadowFragment, receiveSun } from './sha
 import { fleet } from './vessels'
 import { bankZ, surveyGLSL, surveyMetres, nearZ, waterLevel } from './survey'
 import { rainRipples } from './rain-ripples'
+import { cloudReceiver } from './cloud-shadows'
 
 const water={
   name:'Estuary',
   uniforms:{
     streetRadius:{value:0},
+    cloudSlope:{value:new T.Vector3()},cloudTransmission:{value:null},
+    cloudPCSS:{value:false},
+    objectPCSS:{value:false},shadowEye:{value:new T.Vector3()},
     textureMatrix:{value:null},color:{value:null},tDiffuse:{value:null},
     rainHits:{value:null},lastImpact:{value:-10},
     climate:{value:new T.Vector4()},linked:{value:1},rainfall:{value:0},shoreWaves:{value:true},
@@ -33,6 +37,7 @@ const water={
     }`,
   fragmentShader:`
     ${shadowFragment}
+    ${cloudReceiver}
     ${surveyGLSL}
     ${rainRipples}
     uniform vec4 wakes[FLEET_SIZE];
@@ -130,7 +135,7 @@ const water={
         }
       }else mirror=baked(ray,ripple);
       float fresnel=.021+.979*pow(1.-clamp(dot(n,-ray),0.,1.),5.);
-      float visible=streetSunlight(length(world-cameraPosition)/surveyScale);
+      float visible=streetSunlight(length(world-cameraPosition)/surveyScale)*cloudSun(surveyPoint(world));
       vec3 body=mix(vec3(.014,.082,.11)*skyLight,vec3(.007,.014,.048),night)*(.55+.45*visible);
       float sun=pow(clamp(dot(reflect(ray,n),sunDir),0.,1.),710.)*visible;
       vec3 col=mix(body,mirror*(.86-.08*night),.18+.69*fresnel)+sunLight*sun*1.1;

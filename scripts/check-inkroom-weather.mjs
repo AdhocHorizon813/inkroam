@@ -3,7 +3,7 @@ import { inflateSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
 import { createJiti } from 'jiti'
 import * as T from 'three'
-import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect, shadowResolution, shadowSizes } from '../app/components/inkroom/bay/conditions.ts'
+import { conditions, intensities, visibilities, precisionLabels, precisions, toggleEffect, shadowResolution, shadowSizes, cloudShadowSizes, supportedCloudShadowSize } from '../app/components/inkroom/bay/conditions.ts'
 import { weatherAt, weatherCycle, rainHistory, summerLowering } from '../app/components/inkroom/bay/weather.ts'
 import { jacketStyle, publicShelf, shelfLayout } from '../app/components/inkroom/bay/catalogue.ts'
 
@@ -30,6 +30,32 @@ assert.equal(conditions({shadowSize:1234}).shadowSize,0)
 assert.equal(conditions({shadowSize:17408}).shadowSize,0)
 assert.equal(conditions({shadowDistance:-5}).shadowDistance,80)
 assert.equal(conditions({shadowDistance:300}).shadowDistance,300)
+assert.equal(conditions().cloudShadows,false)
+assert.equal(conditions().cloudPCSS,false)
+assert.equal(conditions().objectPCSS,false)
+for(const cloudPCSS of [true,false])for(const objectPCSS of [true,false]){
+  const filters=conditions(JSON.parse(JSON.stringify({cloudPCSS,objectPCSS,softShadows:false})))
+  assert.equal(filters.cloudPCSS,cloudPCSS)
+  assert.equal(filters.objectPCSS,objectPCSS)
+  assert.equal(filters.softShadows,false)
+}
+const cloudFilter=conditions({cloudPCSS:true,cloudShadows:true,softShadows:false})
+cloudFilter.cloudShadows=false
+assert.deepEqual(conditions(JSON.parse(JSON.stringify(cloudFilter))),cloudFilter)
+assert.equal(conditions().cloudShadowSize,0)
+assert.equal(conditions().cloudShadowRate,'auto')
+assert.equal(conditions({cloudShadowRate:0}).cloudShadowRate,'auto')
+for(const cloudShadowRate of ['auto',1,24,120,'frame']){
+  const saved=JSON.parse(JSON.stringify(conditions({cloudShadowRate})))
+  assert.equal(conditions(saved).cloudShadowRate,cloudShadowRate)
+}
+assert.equal(conditions({cloudShadowSize:999}).cloudShadowSize,0)
+assert.equal(supportedCloudShadowSize(16384,8192),8192)
+assert.equal(supportedCloudShadowSize(16384,10240),8192)
+assert.equal(supportedCloudShadowSize(0,4096),0)
+for(const size of cloudShadowSizes)assert.equal(conditions({cloudShadowSize:size}).cloudShadowSize,size)
+assert.equal(conditions(JSON.parse(JSON.stringify(conditions({cloudShadowSize:1024})))).cloudShadowSize,1024)
+assert.equal(conditions(JSON.parse(JSON.stringify(conditions({cloudShadows:true})))).cloudShadows,true)
 for(const key of ['treeWind','lensDrops','streetSnow']){
   assert.equal(conditions()[key],true)
   assert.equal(conditions({[key]:false})[key],false)
@@ -216,12 +242,20 @@ const streetMap=streetShadows(closeGroup,new T.Vector3(0,1,1).normalize(),street
 streetMap.resize(4096)
 const closeShadow=closeGroup.children[0].shadow
 const oldBias=closeShadow.normalBias
-streetMap.distance(200)
-assert.equal(streetRadius.value,20)
-assert.equal(closeShadow.camera.right,20.5*24)
+const streetLayers=closeGroup.children.filter(light=>light.isDirectionalLight)
+for(const [distance,count] of [[20,1],[80,2],[300,3],[30,2],[20,1]]){
+  streetMap.distance(distance)
+  assert.equal(streetRadius.value,distance/10)
+  assert.equal(streetLayers.filter(light=>light.visible).length,count)
+  assert.equal(closeShadow.camera.right,3.2*24)
+  assert.equal(closeShadow.normalBias,oldBias)
+}
+streetMap.distance(300)
+assert.deepEqual(streetLayers.map(light=>light.shadow.mapSize.width),[2048,4096,8192])
+streetMap.resize(4096,4096)
+assert.deepEqual(streetLayers.map(light=>light.shadow.mapSize.width),[2048,4096,4096])
 assert.equal(closeShadow.camera.left,-closeShadow.camera.right)
 assert.equal(closeShadow.mapSize.width,2048)
-assert.ok(closeShadow.normalBias>oldBias)
 assert.equal(closeShadow.needsUpdate,true)
 // A floor crossing the near plane only reads the lower half of the
 // mirror, plus blur padding. Looking up should reject it altogether.
@@ -334,6 +368,76 @@ const mainEye = new T.PerspectiveCamera(48, 2, .2, 42000)
 const screen = new T.Vector2(800, 400)
 const savedTarget = new T.WebGLRenderTarget()
 let bound = savedTarget
+const {cloudShadows}=await loader.import('../app/components/inkroom/bay/cloud-shadows.ts')
+const projected=cloudShadows(skyState)
+let projections=0
+const projector={
+  getRenderTarget(){return bound},
+  setRenderTarget(target){bound=target},
+  render(){projections++},
+}
+projected.update(projector,false)
+assert.equal(projections,0)
+projected.update(projector,true)
+projected.update(projector,true)
+assert.equal(projections,1,'Main and mirror views share the cloud shadow map')
+assert.equal(projected.uniforms.cloudTransmission.value.image.width,256)
+assert.ok(projected.uniforms.cloudTransmission.value.generateMipmaps)
+assert.equal(projected.uniforms.cloudTransmission.value.minFilter,T.LinearMipmapLinearFilter)
+assert.equal(bound,savedTarget)
+const slope=projected.uniforms.cloudSlope.value
+assert.ok(slope.z>0)
+assert.equal(slope.x,skyState.solar.value.x/skyState.solar.value.y)
+skyState.seconds.value+=.2
+projected.update(projector,true)
+assert.equal(projections,2)
+daylight.time(0)
+projected.update(projector,true)
+assert.equal(projections,2)
+assert.equal(slope.z,0)
+assert.equal(projected.uniforms.cloudTransmission.value,null)
+daylight.time(750)
+skyState.seconds.value=20
+// Renderer spy only. No large GPU allocation in the source suite.
+for(const size of [3072,4096,6144,8192,12288,16384]){
+  projected.update(projector,true,size)
+  assert.equal(projected.uniforms.cloudTransmission.value.image.width,size)
+}
+projected.update(projector,true,1024)
+assert.equal(projected.uniforms.cloudTransmission.value.image.width,1024)
+skyState.detail.value=2
+projected.update(projector,true,1024)
+assert.equal(projected.uniforms.cloudTransmission.value.image.width,1024)
+projected.update(projector,true,0)
+assert.equal(projected.uniforms.cloudTransmission.value.image.width,512)
+skyState.detail.value=1
+projected.update(projector,true,0)
+assert.equal(projected.uniforms.cloudTransmission.value.image.width,384)
+const beforeRate=projections
+function projectAt(ms,rate=24){
+  skyState.seconds.value=20+ms/1000
+  projected.update(projector,true,0,rate,ms)
+}
+for(let frame=0;frame<60;frame++)projectAt(frame*1000/60)
+assert.equal(projections-beforeRate,24,'24 FPS on a 60 FPS scene without cumulative drift')
+projectAt(5000)
+projectAt(5010)
+assert.equal(projections-beforeRate,25,'No catch-up burst after a pause')
+projectAt(5020,'frame')
+projectAt(5030,'frame')
+projectAt(5030,'frame')
+assert.equal(projections-beforeRate,27,'Per-frame maps are shared across views')
+projectAt(5040,1)
+projectAt(5990,1)
+assert.equal(projections-beforeRate,28)
+projected.invalidate()
+projectAt(5990,1)
+assert.equal(projections-beforeRate,29,'Invalidation overrides the refresh interval')
+skyState.seconds.value=20
+skyState.detail.value=0
+projected.update(projector,false)
+assert.equal(projected.uniforms.cloudTransmission.value,null)
+projected.dispose()
 const passes = []
 const renderer = {
   getDrawingBufferSize(size) { return size.copy(screen) },

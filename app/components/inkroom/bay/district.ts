@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { cloudDeck, valleyClouds, type BayWeather } from './valley-clouds'
 import { glazingGLSL, roofMap } from './glazing'
+import { cloudReceiver } from './cloud-shadows'
 import { hinterland } from './highlands'
 import { walkingSurface } from './ground'
 import { streetTrees, treeRecord } from './street-trees'
@@ -121,6 +122,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       }`,
     fragmentShader:`
       ${shadowFragment}
+      ${cloudReceiver}
       ${valleyClouds}
       ${cloudDeck}
       centroid varying vec3 world,albedo,n;
@@ -190,7 +192,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         // under MSAA. Bound the specular lobe before it reaches the HDR mips.
         vec3 normalDir=n*inversesqrt(max(dot(n,n),.000001));
         float distanceToEye=length(surveyPoint(cameraPosition)-world);
-        float sun=clamp(dot(normalDir,sunDir),0.,1.)*streetSunlight(distanceToEye);
+        float transmission=cloudSun(world);
+        float sun=clamp(dot(normalDir,sunDir),0.,1.)*streetSunlight(distanceToEye)*transmission;
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float elevation=world.y-(${waterLevel});
@@ -215,10 +218,10 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
           diffuse=pane*(.28+.55*sun)*skyLight*(1.-.69*night)
             +reflected*(.024+.20*rise*rise)*(.34+.66*facing)*(1.-night)
             +night*vec3(.009,.009,.022)*(.33+.67*rise)*(.40+.60*facing)
-            +sunLight*reflection*.61;
+            +sunLight*reflection*transmission*.61;
         }
         if(id>=40 && abs(normalDir.y)<.6){
-          diffuse=curtainWall(id,world,normalDir,v,sun,reflection);
+          diffuse=curtainWall(id,world,normalDir,v,sun,reflection*transmission);
         }
         vec3 color=diffuse;
         if(light>0.){

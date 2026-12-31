@@ -21,6 +21,16 @@ export const precisionLabels={
 export type PrecisionKey=keyof typeof precisionLabels
 export const precisions=[25,50,75,100] as const
 export type Precision=typeof precisions[number]
+export const cloudShadowSizes=[0,128,256,384,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384] as const
+export type CloudShadowSize=typeof cloudShadowSizes[number]
+export const cloudShadowRates=['auto',1,2,3,4,5,6,8,10,12,15,20,24,30,45,60,90,120,'frame'] as const
+export type CloudShadowRate=typeof cloudShadowRates[number]
+export function supportedCloudShadowSize(size:CloudShadowSize,limit:number):CloudShadowSize{
+  return cloudShadowSizes.findLast(n=>n<=size && n<=limit)??0
+}
+export function cloudShadowResolution(size:CloudShadowSize,level:number){
+  return size || (level>1?512:level>.5?384:256)
+}
 export const shadowSizes=Array.from({length:17},(_,i)=>i*1024)
 export const shadowDistances=Array.from({length:29},(_,i)=>20+i*10)
 export const defaultShadowDistance=80
@@ -30,10 +40,11 @@ export function shadowResolution(size:ShadowSize,level:number,bay:boolean,limit:
   return Math.min(size||automatic,limit)
 }
 export const performanceLabels={
+  cloudShadows:'积云投影',cloudPCSS:'云影自适应 PCSS',
   contactShadows:'接触阴影',traffic:'城市车流',windowDrops:'玻璃雨滴',
   lensDrops:'室外镜头雨滴',treeWind:'街树随风摆动',streetSnow:'街面积雪',
   pedestrians:'滨江行人',aircraft:'远处航班',shoreWaves:'岸边涟漪',steam:'杯中热气',
-  softShadows:'软阴影',gtao:'GTAO 环境遮蔽',reflections:'湿地倒影',exposure:'自动曝光',dof:'摄影景深',
+  softShadows:'软阴影',objectPCSS:'物体自适应 PCSS',gtao:'GTAO 环境遮蔽',reflections:'湿地倒影',exposure:'自动曝光',dof:'摄影景深',
   seasons:'四季植被',classicTrees:'原版多面体树',festivals:'节日灯饰',fireworks:'跨年烟花',weatherMemory:'天气记忆',
 }
 export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWeather',boolean> & Record<PrecisionKey,Precision> & {
@@ -41,6 +52,8 @@ export type Conditions=Record<Effect | keyof typeof performanceLabels | 'autoWea
   snowIntensity:typeof intensities[number]['rate']
   visibility:typeof visibilities[number]
   shadowSize:ShadowSize
+  cloudShadowSize:CloudShadowSize
+  cloudShadowRate:CloudShadowRate
   shadowDistance:number
 }
 function precision(value:unknown){
@@ -49,6 +62,11 @@ function precision(value:unknown){
 export function conditions(saved?:Partial<Conditions>):Conditions{
   return {
     contactShadows:saved?.contactShadows!==false,
+    cloudShadows:saved?.cloudShadows===true,
+    cloudPCSS:saved?.cloudPCSS===true,
+    objectPCSS:saved?.objectPCSS===true,
+    cloudShadowSize:cloudShadowSizes.find(size=>size===saved?.cloudShadowSize)??0,
+    cloudShadowRate:cloudShadowRates.find(rate=>rate===saved?.cloudShadowRate)??'auto',
     classicTrees:saved?.classicTrees===true,
     traffic:saved?.traffic!==false,
     pedestrians:saved?.pedestrians!==false,

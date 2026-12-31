@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { hillside, terrainSampler } from './hillside'
+import { cloudReceiver } from './cloud-shadows'
 import { cloudDeck, selectClouds, valleyClouds, type BayWeather } from './valley-clouds'
 import { bankZ, nearZ, shoreline, surveyGLSL, waterLevel } from './survey'
 
@@ -49,6 +50,7 @@ function elevation(x:number,inland:number,south:boolean){
 
 const fragmentShader=`
   ${surveyGLSL}
+  ${cloudReceiver}
   uniform float night,dusk,airDepth;
   uniform vec3 skyLight,sunLight,horizon;
   uniform vec4 climate;
@@ -86,7 +88,7 @@ const fragmentShader=`
       cover=max(cover,(terrain-height-1.)/d-sunDir.y);
       d*=1.56;
     }
-    return 1.-smoothstep(.01,.22,cover);
+    return (1.-smoothstep(.01,.22,cover))*cloudSun(world);
   }
   void main(){
     #include <logdepthbuf_fragment>

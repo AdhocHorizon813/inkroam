@@ -32,7 +32,7 @@ const label=computed(()=>draft.value ? draft.value+'K' : '自动')
           :style="{ '--ir-fill': shadowDistances.indexOf(metres)/(shadowDistances.length-1)*100+'%' }"
           @change="emit('range',metres)" @pointercancel="metres=distance">
       </GlassRange>
-      <small>范围越大，同一分辨率下的阴影细节越少。只影响江湾室外。</small>
+      <small>江湾室外分层绘制阴影。拉远距离保留近处精度，增加显存和绘制开销。</small>
     </template>
   </div>
 </template>

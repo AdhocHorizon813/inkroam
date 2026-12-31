@@ -81,7 +81,7 @@ export function createScene(canvas:HTMLCanvasElement, overlay:HTMLElement, cb:Ca
   let edition:Edition | undefined
   let page=0, w=1, h=1, single=false, quality=1
   function applyShadows(room:ReturnType<typeof buildRoom>){
-    room.shadows(shadowResolution(weather.shadowSize,quality,room.id==='bay',shadowLimit))
+    room.shadows(shadowResolution(weather.shadowSize,quality,room.id==='bay',shadowLimit),shadowLimit)
     renderer.shadowMap.needsUpdate=true
   }
   let drawer:HTMLElement|undefined

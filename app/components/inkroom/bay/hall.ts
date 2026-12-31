@@ -281,7 +281,7 @@ export function hall(group:T.Group,shore:Shore) {
     weatherStep:bay.weatherStep,
     conditions(value:Conditions,instant=false){
       bay.conditions(value,instant)
-      floor.contactShadows(value.contactShadows)
+      floor.contactShadows(value.contactShadows,value.objectPCSS)
       light.conditions(value)
       sun.shadow.radius=value.softShadows?2.3:.25
       lamp.shadow.radius=value.softShadows?3.4:.25
@@ -297,8 +297,8 @@ export function hall(group:T.Group,shore:Shore) {
       floor.quality(level)
       bay.quality(level)
     },
-    shadows(size:number){
-      bay.shadows(size)
+    shadows(size:number,limit?:number){
+      bay.shadows(size,limit)
       shadowSize(sun,size)
       shadowSize(lamp,size/2)
     },

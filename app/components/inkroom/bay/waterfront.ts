@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { conditions, type Conditions } from './conditions'
+import { conditions, supportedCloudShadowSize, type Conditions } from './conditions'
 import { precipitation } from './precipitation'
 import { fallingRain } from './rainfall'
 import { weatherCycle, rainHistory, summerLowering } from './weather'
@@ -8,6 +8,7 @@ import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
 import { atmosphere, cloudNoise } from './atmosphere'
 import { cloudHistory } from './cloud-history'
+import { cloudShadows } from './cloud-shadows'
 import { cloudShape } from './cloud-shape'
 import { stormShape } from './storm-shape'
 import { cumulusShape, summerAtlas, type CloudBank } from './cumulus'
@@ -52,6 +53,8 @@ export function waterfront(group:T.Group,shore:Shore) {
     ...drops.uniforms,
     leaves:{value:new T.Color(1,1,1)},
     streetRadius:{value:0},
+    cloudPCSS:{value:false},
+    objectPCSS:{value:false},shadowEye:{value:new T.Vector3()},
     windStrength:{value:0},streetSnow:{value:true},
     cloudPrecision:{value:1},mountainPrecision:{value:1},riverPrecision:{value:1},
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
@@ -65,7 +68,9 @@ export function waterfront(group:T.Group,shore:Shore) {
     weather:{value:cloudNoise()},stormField:{value:null as T.Data3DTexture|null},seconds:{value:0},
     cloudOffset:{value:new T.Vector2().random().multiplyScalar(32)},
   }
-  const uniforms={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
+  const clouds={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
+  const shade=cloudShadows(clouds)
+  const uniforms={...clouds,...shade.uniforms}
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
@@ -94,6 +99,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   panel.renderOrder=2
   const precipitate=precipitation(exterior,uniforms.seconds,uniforms.night,uniforms.climate)
   let sky=conditions()
+  let shadowLimit=16384
   const cycle=weatherCycle()
   const residue=rainHistory()
   const celebrate=festivities(exterior)
@@ -133,6 +139,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
+    shade.dispose()
     history.dispose()
     uniforms.shape.value.dispose()
     uniforms.stormField.value?.dispose()
@@ -203,18 +210,21 @@ export function waterfront(group:T.Group,shore:Shore) {
     radiance:uniforms.litOffices.value,
     prepareClouds:history.update,
     invalidate(){
+      shade.invalidate()
       probe.invalidate()
       history.invalidate()
       streets.invalidate()
       key.shadow.needsUpdate=true
     },
     prepare(renderer:T.WebGLRenderer,camera:T.Camera){
+      camera.getWorldPosition(uniforms.shadowEye.value)
       drops.update(uniforms.seconds.value,camera,uniforms.rainfall.value,uniforms.climate.value.z)
       if(!sky.classicTrees)mountain.prepareTrees(camera,sky.contactShadows)
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
       history.update(renderer,camera)
+      shade.update(renderer,sky.cloudShadows,supportedCloudShadowSize(sky.cloudShadowSize,shadowLimit),sky.cloudShadowRate)
       probe.update(renderer)
       streets.update(renderer,camera)
       if(key.shadow.needsUpdate)renderer.shadowMap.needsUpdate=true
@@ -222,9 +232,10 @@ export function waterfront(group:T.Group,shore:Shore) {
     quality(level:number){
       uniforms.detail.value=level
     },
-    shadows(size:number){
+    shadows(size:number,limit=16384){
+      shadowLimit=limit
       shadowSize(key,size)
-      streets.resize(size)
+      streets.resize(size,limit)
     },
     conditions(value:Conditions,instant=false){
       if(sky.classicTrees!==value.classicTrees){
@@ -244,6 +255,9 @@ export function waterfront(group:T.Group,shore:Shore) {
       key.shadow.radius=sky.softShadows?1.8:.25
       streets.soften(sky.softShadows)
       streets.distance(sky.shadowDistance)
+      uniforms.cloudPCSS.value=sky.cloudPCSS
+      uniforms.objectPCSS.value=sky.objectPCSS
+      shade.invalidate()
       uniforms.creamyClouds.value=sky.creamyClouds
       uniforms.blueHour.value=sky.blue?1:0
       uniforms.airDepth.value=sky.air?1:0

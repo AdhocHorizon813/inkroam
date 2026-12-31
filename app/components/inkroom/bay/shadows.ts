@@ -2,6 +2,12 @@ import * as T from 'three'
 import { surveyScale, surveyMetres } from './survey'
 import { defaultShadowDistance } from './conditions'
 
+// Fixed footprints in metres. Increasing the draw distance may add a map,
+// but never stretches a map already covering the foreground.
+const radii=[27,95,300] as const
+const border=5
+const normalOffset=.55
+
 export const shadowVertex=`
   #include <common>
   #include <logdepthbuf_pars_vertex>
@@ -14,12 +20,57 @@ export const castCoordinates=`
 `
 export const shadowFragment=`
   uniform float streetRadius;
+  uniform bool objectPCSS;
+  uniform vec3 shadowEye;
   #include <common>
   #include <logdepthbuf_pars_fragment>
   #include <packing>
   #include <shadowmap_pars_fragment>
-  float sunlight(float detailWeight){
-    float vis=1., closeVis=1., weight=0.;
+  #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
+    // Directional light depth is linear. Convert a blocker-to-receiver gap
+    // to the radius of the sun's projected disc using this cascade's scale.
+    float contactSun(sampler2D depths,DirectionalLightShadow s,vec4 coord,mat4 projection){
+      vec3 p=coord.xyz/coord.w;
+      p.z+=s.shadowBias;
+      if(any(lessThan(p.xy,vec2(0.))) || any(greaterThan(p,vec3(1.))))return 1.;
+      vec3 u=vec3(projection[0].x,projection[1].x,projection[2].x);
+      vec3 z=vec3(projection[0].z,projection[1].z,projection[2].z);
+      float scale=.00465*s.shadowMapSize.x*sqrt(dot(u,u)/max(dot(z,z),1e-14));
+      vec2 texel=1./s.shadowMapSize;
+      float search=clamp(scale*p.z,1.,10.);
+      float gaps=0.,count=0.;
+      // Four nearby taps preserve thin poles. The outer cross detects
+      // blockers outside the centre texel on the lit side of an edge.
+      for(int j=0;j<9;j++){
+        float a=float(j)*1.57079633+(j<4?.78539816:0.);
+        float radius=j<4?1.:(j<8?search:0.);
+        vec2 offset=vec2(cos(a),sin(a))*radius;
+        float depth=unpackRGBAToDepth(textureLod(depths,p.xy+offset*texel,0.));
+        float gap=p.z-depth;
+        if(gap>0.){gaps+=gap;count+=1.;}
+      }
+      if(count==0.)return 1.;
+      if(count==9.)return 0.;
+      float penumbra=clamp(scale*gaps/count,.65,search);
+      int taps=penumbra<1.5?6:(penumbra<4.?12:20);
+      float lit=0.;
+      for(int j=0;j<20;j++){
+        if(j>=taps)break;
+        float a=float(j)*2.399963;
+        vec2 offset=vec2(cos(a),sin(a))*sqrt((float(j)+.5)/float(taps))*penumbra;
+        float d=unpackRGBAToDepth(textureLod(depths,p.xy+offset*texel,0.));
+        lit+=step(p.z,d);
+      }
+      return lit/float(taps);
+    }
+  #endif
+  float streetSunlight(float eyeDistance){
+    float vis=1., closeVis=0., weight=0.;
+    float nearFade=smoothstep(2.4,2.7,eyeDistance);
+    float midFade=smoothstep(8.6,9.5,eyeDistance);
+    float reach=eyeDistance<0.?0.:1.-smoothstep(.92*streetRadius,max(.001,streetRadius),eyeDistance);
+    bool adaptive=objectPCSS && (eyeDistance<0. || distance(cameraPosition,shadowEye)<.001);
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       #pragma unroll_loop_start
       for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
@@ -27,21 +78,30 @@ export const shadowFragment=`
           DirectionalLightShadow s=directionalLightShadows[ i ];
           vec4 coord=vDirectionalShadowCoord[ i ];
           if(s.shadowIntensity==0.){
-            // Mirror cameras share the main camera's map. Fall back at its edges.
+            // Normal bias is a fixed fraction of a texel. Recover each map's
+            // span without depending on Three's ordering of shadow lights.
+            float span=s.shadowNormalBias*s.shadowMapSize.x/${(2*normalOffset*surveyScale/surveyMetres).toFixed(3)};
+            float band=span<50.?1.-nearFade:(span<150.?nearFade-midFade:midFade);
             vec2 edge=abs(coord.xy-.5);
-            weight=detailWeight*(1.-smoothstep(.46,.499,max(edge.x,edge.y)));
-            if(weight>0.) closeVis=getShadow(directionalShadowMap[ i ],s.shadowMapSize,1.,s.shadowBias,s.shadowRadius,coord);
+            float w=reach*band*(1.-smoothstep(.496,.499,max(edge.x,edge.y)));
+            if(w>0.){
+              float localSun=adaptive
+                ?contactSun(directionalShadowMap[ i ],s,coord,directionalShadowMatrix[ i ])
+                :getShadow(directionalShadowMap[ i ],s.shadowMapSize,1.,s.shadowBias,s.shadowRadius,coord);
+              closeVis+=w*localSun;
+              weight+=w;
+            }
           }else{
-            vis=min(vis,getShadow(directionalShadowMap[ i ],s.shadowMapSize,s.shadowIntensity,s.shadowBias,s.shadowRadius,coord));
+            float wideSun=adaptive && eyeDistance<0.
+              ?mix(1.,contactSun(directionalShadowMap[ i ],s,coord,directionalShadowMatrix[ i ]),s.shadowIntensity)
+              :getShadow(directionalShadowMap[ i ],s.shadowMapSize,s.shadowIntensity,s.shadowBias,s.shadowRadius,coord);
+            vis=min(vis,wideSun);
           }
         }
       }
       #pragma unroll_loop_end
     #endif
-    return mix(vis,closeVis,weight);
-  }
-  float streetSunlight(float eyeDistance){
-    return sunlight(1.-smoothstep(.75*streetRadius,streetRadius,eyeDistance));
+    return vis*(1.-weight)+closeVis;
   }
 `
 export function receiveSun(mesh:T.Mesh){
@@ -120,61 +180,74 @@ export function readingShadows(sun:T.DirectionalLight){
 }
 
 export function streetShadows(exterior:T.Group,dir:T.Vector3,range:T.IUniform<number>){
-  const light=new T.DirectionalLight(0xffffff,0)
-  const {shadow,target}=light
-  let halfSpan=0
-  light.castShadow=true
-  // Zero intensity excludes this cascade from standard materials and lets
-  // sunlight() identify it regardless of Three's light sorting order.
-  shadow.intensity=0
-  shadow.autoUpdate=false
-  shadow.camera.near=.1
-  shadow.camera.far=356*surveyScale
-  function bias(){
-    const texel=2*halfSpan*surveyScale/shadow.mapSize.width
-    shadow.normalBias=texel*.55
-    shadow.bias=-texel*.45/shadow.camera.far
+  const eye=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3()
+  const layers=radii.map((radius,index)=>{
+    const light=new T.DirectionalLight(0xffffff,0)
+    light.name='Street '+radius+'m'
+    light.castShadow=true
+    const {shadow,target}=light
+    // Ignore in standard materials. Custom receivers blend the street maps.
+    shadow.intensity=0
+    shadow.autoUpdate=false
+    const halfSpan=(radius+border)/surveyMetres
+    const r=halfSpan*surveyScale
+    Object.assign(shadow.camera,{left:-r,right:r,top:r,bottom:-r,near:.1,far:356*surveyScale})
+    shadow.camera.updateProjectionMatrix()
+    exterior.add(light,target)
+    return {light,shadow,target,halfSpan,from:radii[index-1]??0,lastDir:new T.Vector3(),size:1024}
+  })
+  function configure(){
+    for(const {light,shadow,size,halfSpan,from} of layers){
+      const enabled=range.value*surveyMetres>from
+      if(enabled!==light.visible){
+        light.visible=enabled
+        shadow.needsUpdate=true
+        if(!enabled){
+          shadow.map?.dispose()
+          shadow.map=null
+        }
+      }
+      if(!enabled)continue
+      shadowSize(light,size)
+      const texel=2*halfSpan*surveyScale/size
+      shadow.normalBias=texel*normalOffset
+      shadow.bias=-texel*.45/shadow.camera.far
+    }
   }
   function distance(metres:number){
-    const next=metres/surveyMetres
-    if(halfSpan && next===range.value)return
-    range.value=next
-    // Reserve room for the 4 m recenter threshold, texel snapping and PCF.
-    halfSpan=next+.5
-    const r=halfSpan*surveyScale
-    Object.assign(shadow.camera,{left:-r,right:r,top:r,bottom:-r})
-    shadow.camera.updateProjectionMatrix()
-    bias()
-    shadow.needsUpdate=true
+    range.value=metres/surveyMetres
+    configure()
+  }
+  function resize(size:number,limit=16384){
+    const base=Math.max(1024,size/2)
+    for(const [i,layer] of layers.entries()){
+      layer.size=Math.min(limit,8192,base*2**i)
+    }
+    configure()
   }
   distance(defaultShadowDistance)
-  exterior.add(light,target)
-  const eye=new T.Vector3(),lastDir=new T.Vector3()
-  const right=new T.Vector3(),up=new T.Vector3()
+  resize(2048)
   return {
-    distance,
-    resize(size:number){
-      shadowSize(light,Math.max(1024,size/2))
-      bias()
-    },
-    invalidate(){shadow.needsUpdate=true},
-    soften(soft:boolean){shadow.radius=soft?1.3:.25},
+    distance,resize,
+    invalidate(){for(const {shadow} of layers)shadow.needsUpdate=true},
+    soften(soft:boolean){for(const {shadow} of layers)shadow.radius=soft?1.3:.25},
     update(renderer:T.WebGLRenderer,camera:T.Camera){
       exterior.worldToLocal(camera.getWorldPosition(eye))
-      if(!shadow.needsUpdate && lastDir.equals(dir) && eye.distanceToSquared(target.position)<.4**2)return
-      lastDir.copy(dir)
-      // Move in whole light-space texels so a static shadow won't crawl
-      // across the paving stones when the camera crosses the 4 m threshold.
-      right.crossVectors(light.up,dir).normalize()
-      up.crossVectors(dir,right)
-      const step=2*halfSpan/shadow.mapSize.width
-      target.position.copy(eye)
-      for(const axis of [right,up]){
-        const d=eye.dot(axis)
-        target.position.addScaledVector(axis,Math.round(d/step)*step-d)
+      for(const {light,shadow,target,lastDir,halfSpan} of layers){
+        if(!light.visible)continue
+        if(!shadow.needsUpdate && lastDir.equals(dir) && eye.distanceToSquared(target.position)<.4**2)continue
+        lastDir.copy(dir)
+        right.crossVectors(light.up,dir).normalize()
+        up.crossVectors(dir,right)
+        const step=2*halfSpan/shadow.mapSize.width
+        target.position.copy(eye)
+        for(const axis of [right,up]){
+          const d=eye.dot(axis)
+          target.position.addScaledVector(axis,Math.round(d/step)*step-d)
+        }
+        light.position.copy(target.position).addScaledVector(dir,178)
+        shadow.needsUpdate=renderer.shadowMap.needsUpdate=true
       }
-      light.position.copy(target.position).addScaledVector(dir,178)
-      shadow.needsUpdate=renderer.shadowMap.needsUpdate=true
     },
   }
 }
