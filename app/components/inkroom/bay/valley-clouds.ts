@@ -10,7 +10,7 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   convection:T.IUniform<T.Vector3>
   creamyClouds:T.IUniform<boolean>
   summerDrop:T.IUniform<number>
-  summerMap:T.IUniform<T.DataTexture|null>
+  summerMap:T.IUniform<T.DataArrayTexture|null>
   cumulus:T.IUniform<number>
   cumulusField:T.IUniform<T.Data3DTexture|null>
   climate:T.IUniform<T.Vector4>
@@ -27,16 +27,16 @@ export type BayWeather=ReturnType<typeof bayDaylight>['uniforms'] & {
   detail:T.IUniform<number>
 }
 
-// Let the GL compiler discard entire inactive weather systems. During
-// a front both volumes remain available for the overlapping interval.
+// Ordinary and summer clouds cross-fade with a uniform. Compiling a new
+// program at each end of the fade stalls every view on the same frame.
+// Still strip the much larger storm path and keep pure storms lean.
 export function selectClouds(material:T.ShaderMaterial,state:BayWeather){
-  const summer=state.cumulus.value,storm=state.convection.value.x
+  const calm=state.convection.value.x===0
+  const noSummer=!calm && state.cumulus.value===0
   const defines=material.defines
-  const fair=summer===1
-  if(defines.NO_STORM===(storm===0) && defines.NO_SUMMER===(summer===0) && defines.FULL_SUMMER===fair)return
-  defines.NO_STORM=storm===0
-  defines.NO_SUMMER=summer===0
-  defines.FULL_SUMMER=fair
+  if(defines.NO_STORM===calm && defines.NO_SUMMER===noSummer)return
+  defines.NO_STORM=calm
+  defines.NO_SUMMER=noSummer
   material.needsUpdate=true
 }
 
@@ -71,17 +71,23 @@ export const cloudDeck=`
   }
 `
 
+export const scatteringGeometry=`
+  const float earth=6371.;
+  float phaseHG(float mu,float g){
+    float d=max(.001,1.+g*g-2.*g*mu);
+    return (1.-g*g)/(d*sqrt(d));
+  }
+`
+
 // RGB holds in-scattered light and alpha holds transmittance.
 export const valleyClouds=`
   ${surveyGLSL}
   uniform highp sampler3D weather,shape,stormField,cumulusField;
   uniform bool creamyClouds;
-  uniform sampler2D summerMap;
+  uniform highp sampler2DArray summerMap;
   uniform float summerDrop;
   #ifdef NO_SUMMER
     const float cumulus=0.;
-  #elif defined(FULL_SUMMER)
-    const float cumulus=1.;
   #else
     uniform float cumulus;
   #endif
@@ -101,12 +107,8 @@ export const valleyClouds=`
     uniform float elapsed;
     vec3 cloudMoments=vec3(0.);
   #endif
-  const float earth=6371.;
+  ${scatteringGeometry}
   const float km=.032;
-  float phaseHG(float mu,float g){
-    float d=max(.001,1.+g*g-2.*g*mu);
-    return (1.-g*g)/(d*sqrt(d));
-  }
 
   const float lowestBase=${cloudFloor};
   const float cloudTop=${cloudCeiling};
@@ -263,8 +265,8 @@ export const valleyClouds=`
   }
   // Both skyline and sky sample the same folds, falloff and extinction.
   // p is the curved altitude above the water, before weather lowering.
-  vec3 viewCumulus(vec3 p,float fine,float d,out float age,out float extinction){
-    vec3 puff=summerDensity(p+vec3(0.,summerDrop,0.),fine,age);
+  vec3 viewCumulus(vec3 p,float fine,float d,bool rising,out float age,out float extinction){
+    vec3 puff=summerDensity(p+vec3(0.,summerDrop,0.),fine,rising,age);
     extinction=puff.x*11.2*cumulus*(1.-smoothstep(66.,79.,d));
     return puff;
   }
@@ -344,7 +346,7 @@ export const valleyClouds=`
         float fade=1.-smoothstep(66.,79.,d);
         if(cumulus<1.)rho=density(p,fine,h)*4.8*fade*(1.-cumulus);
         if(cumulus>0. && p.y>floorY && p.y<ceiling){
-          puff=viewCumulus(p,fine,d,age,cu);
+          puff=viewCumulus(p,fine,d,ray.y>=0.,age,cu);
           // Skip empty space only in the isolated summer layer. Keep the
           // next step inside the interval and away from other media.
           if(puff.z>spacing && cumulus==1.){

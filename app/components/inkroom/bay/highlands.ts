@@ -174,6 +174,10 @@ function terrainLayer(group:T.Group,state:BayWeather){
       ivec2 pixel=ivec2(gl_FragCoord.xy);
       float depth=texelFetch(terrainDepth,pixel,0).r;
       if(depth>=1.)discard;
+      // Large opaque city faces mark hidden terrain in the spare alpha
+      // channel. The main pass supplies their actual colour and depth.
+      vec4 surface=texelFetch(terrainColor,pixel,0);
+      if(surface.a<.5)discard;
       gl_FragDepth=depth;
       #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
         float axial=exp2(depth*log2(1.+clip.y))-1.;
@@ -181,7 +185,7 @@ function terrainLayer(group:T.Group,state:BayWeather){
         float axial=clip.x*clip.y/mix(clip.y,clip.x,depth);
       #endif
       float dist=axial*length(direction)/surveyScale;
-      vec3 col=texelFetch(terrainColor,pixel,0).rgb;
+      vec3 col=surface.rgb;
       col*=2.*col;
       vec3 air=mix(horizon*vec3(.49,.70,.88),vec3(.009,.012,.044)+dusk*vec3(.016,.012,.036),night);
       float jitter=marchJitter(gl_FragCoord.xy);
@@ -324,7 +328,7 @@ export function hinterland(group:T.Group,state:BayWeather){
     mesh.userData.disposeRoom=()=>heights.dispose()
     surfaces.add(mesh)
   }
-  return {...road!,terrain(x:number,z:number){
+  return {...road!,surfaces,terrain(x:number,z:number){
     if(z>=nearZ)return north(x,z)
     if(z<=bankZ-64)return road!.ground(x,z)
     // Only the first 64 units follow the curved shore. The quay is flat.

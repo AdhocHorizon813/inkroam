@@ -66,11 +66,77 @@ function chamferedBox(){
   return new T.ExtrudeGeometry(points,{depth:1,bevelEnabled:false}).translate(0,0,-.5)
 }
 
+// Share each corner across three faces. For flat interpolation in WebGL2,
+// both triangles of a face must end at its designated normal-bearing corner.
+function facadeBox(){
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute([
+    -1,-1,-1, 1,-1,-1, -1,1,-1, 1,1,-1,
+    -1,-1, 1, 1,-1, 1, -1,1, 1, 1,1, 1,
+  ],3))
+  geo.scale(.5,.5,.5)
+  geo.setAttribute('normal',new T.Float32BufferAttribute([
+    -1,0,0, 0,-1,0, 0,0,-1, 0,0,0,
+    0,0,0, 0,0,1, 0,1,0, 1,0,0,
+  ],3))
+  geo.setIndex([
+    4,6,0, 6,2,0, 5,1,7, 1,3,7,
+    5,4,1, 4,0,1, 7,3,6, 3,2,6,
+    3,1,2, 1,0,2, 7,6,5, 6,4,5,
+  ])
+  return geo
+}
+// Draw only substantial, solid boxes against the resolved terrain depth.
+// Use the real transforms, never the bounds of a glazed or curved building.
+// A pixel-wide inset keeps samples at MSAA silhouettes and window gaps.
+function terrainBlockers(count:number){
+  const blockers=new T.InstancedMesh(new T.BoxGeometry(),new T.ShaderMaterial({
+    depthWrite:false,
+    vertexShader:`
+      #include <common>
+      #include <logdepthbuf_pars_vertex>
+      varying vec2 face;
+      void main(){
+        face=uv;
+        vec4 world=modelMatrix*instanceMatrix*vec4(position,1.);
+        gl_Position=projectionMatrix*viewMatrix*world;
+        #include <logdepthbuf_vertex>
+      }`,
+    fragmentShader:`
+      #include <logdepthbuf_pars_fragment>
+      varying vec2 face;
+      void main(){
+        if(any(lessThanEqual(min(face,1.-face),1.5*fwidth(face))))discard;
+        #include <logdepthbuf_fragment>
+        gl_FragColor=vec4(0.);
+      }`,
+  }),count)
+  blockers.renderOrder=1
+  return blockers
+}
+
+const cityVaryings=`
+  centroid varying vec3 world,albedo;
+  #ifdef FACADE_BOX
+    flat varying vec3 n;
+  #else
+    centroid varying vec3 n;
+  #endif
+  flat varying vec2 fixture;
+`
+
 export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {puddleReflections:T.IUniform<boolean>;damp:T.IUniform<number>},skyCapture:T.Texture){
   const mountain=hinterland(group,state)
   const records=new Int16Array(model)
   const sites:number[]=[]
   const counts=[0,0,0,0,0,0,0]
+  // A single city-wide box batch forced even an upward-facing camera and
+  // every small shadow frustum to transform all 200k+ facade instances.
+  // Bin by the two horizontal Int16 survey coordinates (16 units = 320 m).
+  const blocks=new Map<number,{count:number;mesh?:T.InstancedMesh}>()
+  const blockKey=(i:number)=>(records[i+1]!>>12)+16*(records[i+2]!>>12)
+  const solid=(i:number)=>records[i+4]!>=512 && records[i+5]!>=512 && records[i+6]!>=32
+  let solidCount=0
   for(let i=0;i<records.length;i+=8){
     if(treeRecord(records,i)){
       sites.push(i)
@@ -78,6 +144,13 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       continue
     }
     const k=records[i]!&255
+    if(k===0){
+      if(solid(i))solidCount++
+      const key=blockKey(i)
+      const block=blocks.get(key)
+      if(block)block.count++
+      else blocks.set(key,{count:1})
+    }
     counts[k]=counts[k]!+1
   }
   const pools=streetLighting(records)
@@ -90,8 +163,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
     vertexShader:`
       ${shadowVertex}
       ${surveyGLSL}
-      centroid varying vec3 world,albedo,n;
-      flat varying vec2 fixture;
+      ${cityVaryings}
       attribute float surfaceId;
       #ifndef USE_INSTANCING
         attribute vec3 pigment;
@@ -106,8 +178,13 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
           albedo=pigment;
         #endif
         world=(m*vec4(position,1.)).xyz;
-        n=normalize(transpose(inverse(mat3(m)))*normal);
-        ${castCoordinates}
+        #ifdef FACADE_BOX
+          // Axis-aligned in the survey. The model rotates Z up into Y up.
+          n=vec3(normal.x,normal.z,-normal.y);
+        #else
+          n=normalize(transpose(inverse(mat3(m)))*normal);
+          ${castCoordinates}
+        #endif
         float seed;
         #ifdef USE_INSTANCING
           vec3 site=instanceMatrix[3].xyz;
@@ -125,8 +202,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       ${cloudReceiver}
       ${valleyClouds}
       ${cloudDeck}
-      centroid varying vec3 world,albedo,n;
-      flat varying vec2 fixture;
+      ${cityVaryings}
       uniform float linked;
       uniform sampler2D pools,retention;
       uniform bool puddleReflections;
@@ -165,7 +241,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
           vec3 p=eye+ray*d;
           p.y+=.5*d*d/earth;
           float age,extinction;
-          vec3 puff=viewCumulus(p,fine*(1.-smoothstep(14.,43.,d)),d,age,extinction);
+          vec3 puff=viewCumulus(p,fine*(1.-smoothstep(14.,43.,d)),d,ray.y>=0.,age,extinction);
           t=nextT;
           if(puff.z>stepD)t=min(stop,d+puff.z);
           if(extinction<.0005)continue;
@@ -193,7 +269,14 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         vec3 normalDir=n*inversesqrt(max(dot(n,n),.000001));
         float distanceToEye=length(surveyPoint(cameraPosition)-world);
         float transmission=cloudSun(world);
-        float sun=clamp(dot(normalDir,sunDir),0.,1.)*streetSunlight(distanceToEye)*transmission;
+        float sun=clamp(dot(normalDir,sunDir),0.,1.)*transmission;
+        if(sun>0.){
+          #ifdef FACADE_BOX
+            sun*=streetSunlight(distanceToEye,origin+(world-origin)*surveyScale,normalDir);
+          #else
+            sun*=streetSunlight(distanceToEye);
+          #endif
+        }
         float reflection=pow(clamp(dot(reflect(-sunDir,normalDir),v),0.,1.),48.);
         float glass=pow(1.-clamp(dot(normalDir,v),0.,1.),3.);
         float elevation=world.y-(${waterLevel});
@@ -326,22 +409,37 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
         #include <colorspace_fragment>
       }`,
   })
-  function place(mesh:T.Mesh,parent=group){
+  function align(mesh:T.Mesh){
     mesh.rotation.x=-Math.PI/2
     mesh.position.set(0,waterLevel,bankZ)
     mesh.scale.set(2,2,2.65)
+  }
+  const blockers=terrainBlockers(solidCount)
+  align(blockers)
+  mountain.surfaces.add(blockers)
+  let blockerIndex=0
+  function place(mesh:T.Mesh,parent=group){
+    align(mesh)
     mesh.castShadow=true
     receiveSun(mesh)
     parent.add(mesh)
     return mesh
   }
-  function batch(geo:T.BufferGeometry,count:number,parent=group){
+  function batch(geo:T.BufferGeometry,count:number,parent=group,shader=material){
     geo.setAttribute('surfaceId',new T.InstancedBufferAttribute(new Float32Array(count),1))
-    const mesh=new T.InstancedMesh(geo,material,count)
+    const mesh=new T.InstancedMesh(geo,shader,count)
     place(mesh,parent)
     return mesh
   }
-  const meshes=[new T.BoxGeometry(),chamferedBox(),new T.CylinderGeometry(1,1,1,6),
+  const facade=new T.ShaderMaterial({
+    vertexShader:material.vertexShader,fragmentShader:material.fragmentShader,
+    uniforms:{...material.uniforms},defines:{...material.defines,FACADE_BOX:1},
+  })
+  for(const block of blocks.values()){
+    block.mesh=batch(facadeBox(),block.count,group,facade)
+    block.count=0
+  }
+  const meshes=[null,chamferedBox(),new T.CylinderGeometry(1,1,1,6),
     null,new T.IcosahedronGeometry(.5,0)].map((geo,k)=>geo && counts[k]?batch(geo,counts[k]!):null)
   const classic=new T.Group(),detailed=new T.Group()
   classic.visible=false
@@ -370,7 +468,8 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
     const part=tree<0?4:(i-sites[tree]!)/8
     const kind=records[i]!&255
     let id=records[i]!>>8
-    const j=part===0?tree:part<4?tree*3+part-1:index[kind]!
+    const block=kind===0?blocks.get(blockKey(i)):undefined
+    const j=block?block.count++:part===0?tree:part<4?tree*3+part-1:index[kind]!
     if(part>=4)index[kind]=j+1
     if(kind===5){
       anchor.fromArray(records,i+1).multiplyScalar(1/256)
@@ -400,7 +499,7 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       if(flag<0)faces.push(v-2,v-1,v)
       continue
     }
-    const mesh=part===0?trunks:part<4?crowns:meshes[kind]!
+    const mesh=block?block.mesh!:part===0?trunks:part<4?crowns:meshes[kind]!
     if(kind===2){
       // Light the diagonal braces on the taller atriums and the lanterns
       // already modelled on each quay. Leave structural piers unlit.
@@ -415,8 +514,14 @@ export function district(group:T.Group,model:ArrayBuffer,state:BayWeather & {pud
       q.identity()
     }
     mesh.setMatrixAt(j,m.compose(origin,q,scale))
+    if(block && solid(i))blockers.setMatrixAt(blockerIndex++,m)
     mesh.setColorAt(j,paint[id]!)
     mesh.geometry.getAttribute('surfaceId').setX(j,id)
+  }
+  // Include the complete extents of objects crossing a block boundary.
+  for(const {mesh} of blocks.values()){
+    mesh!.computeBoundingBox()
+    mesh!.boundingSphere=mesh!.boundingBox!.getBoundingSphere(new T.Sphere())
   }
   const surface=new T.BufferGeometry()
   surface.setAttribute('position',new T.BufferAttribute(points,3))

@@ -99,18 +99,8 @@ export function cumulusShape(seed:number,banks:CloudBank[]=[]){
   return texture
 }
 
-// Column atlas in the same wind coordinates as the 3D tile. Red is a
-// lower bound on horizontal clearance, GBA describe the parent updraft.
-// Store phase as a unit vector so touching banks can blend across 2π.
-export function summerAtlas(volume:T.Data3DTexture,seed:number,banks:CloudBank[]){
-  const {width:n,depth,data}=volume.image
-  const rand=random(seed^0x15a38)
-  const pixels=new Uint8Array(n*n*4),distance=new Uint16Array(n*n).fill(n*2)
-  const dx=cumulusSpan/n
-  for(let i=0;i<n*n;i++)for(let j=0;j<depth;j++){
-    // Density, including erosion, requires relief above -.31.
-    if(data![2*(j*n*n+i)]!>=87){distance[i]=0;break}
-  }
+const clearanceLayers=8
+function spreadDistance(distance:Uint16Array,n:number){
   // Two sweeps per direction across each periodic seam, then convert
   // Manhattan to Euclidean and allow for BOTH bilinear footprints.
   for(const stride of [1,n])for(let line=0;line<n;line++){
@@ -123,6 +113,21 @@ export function summerAtlas(volume:T.Data3DTexture,seed:number,banks:CloudBank[]
         distance[i]=d
       }
     }
+  }
+}
+
+// Each slice bounds the horizontal clearance to all cloud at or ABOVE
+// its altitude. A rising ray can pass over the broad base of a low cloud.
+// Descending rays still use the full column. GBA describe the updraft.
+export function summerAtlas(volume:T.Data3DTexture,seed:number,banks:CloudBank[]){
+  const {width:n,depth,data}=volume.image
+  const rand=random(seed^0x15a38)
+  const pixels=new Uint8Array(n*n*4*clearanceLayers),distance=new Uint16Array(n*n)
+  const dx=cumulusSpan/n
+  const tops=new Uint8Array(n*n)
+  for(let i=0;i<n*n;i++)for(let j=depth-1;j>=0;j--){
+    // Density, including erosion, requires relief above -.31.
+    if(data![2*(j*n*n+i)]!>=87){tops[i]=j+1;break}
   }
   const phases=new Float32Array(n*n*4)
   for(const {x,z,scale} of banks){
@@ -141,12 +146,21 @@ export function summerAtlas(volume:T.Data3DTexture,seed:number,banks:CloudBank[]
   }
   for(let i=0;i<n*n;i++){
     const j=i*4,w=phases[j] || 1
-    pixels[j]=Math.min(255,Math.max(0,Math.floor(32*dx*(distance[i]!-4)/Math.SQRT2)))
     pixels[j+1]=Math.round(127.5*(1+phases[j+1]!/w))
     pixels[j+2]=Math.round(127.5*(1+phases[j+2]!/w))
     pixels[j+3]=Math.round(255*phases[j+3]!/w)
   }
-  const atlas=new T.DataTexture(pixels,n,n)
+  for(let layer=0;layer<clearanceLayers;layer++){
+    // Include the voxel just below the slice for vertical interpolation.
+    const first=Math.max(1,Math.floor(layer*depth/clearanceLayers))
+    for(let i=0;i<n*n;i++)distance[i]=tops[i]!>=first?0:n*2
+    spreadDistance(distance,n)
+    const offset=layer*n*n*4
+    if(layer)pixels.copyWithin(offset,0,n*n*4)
+    for(let i=0;i<n*n;i++)
+      pixels[offset+4*i]=Math.min(255,Math.max(0,Math.floor(32*dx*(distance[i]!-4)/Math.SQRT2)))
+  }
+  const atlas=new T.DataArrayTexture(pixels,n,n,clearanceLayers)
   atlas.wrapS=atlas.wrapT=T.RepeatWrapping
   atlas.minFilter=atlas.magFilter=T.LinearFilter
   atlas.needsUpdate=true
@@ -201,9 +215,11 @@ export const summerClouds=`
   }
   // Independent growth and decay without a clock discontinuity at
   // cluster boundaries. Evaluate once, share age across the light cone.
-  vec3 summerDensity(vec3 p,float fine,out float age){
+  vec3 summerDensity(vec3 p,float fine,bool rising,out float age){
     vec2 tile=(p.xz+cloudWind.xz*seconds+vec2(.13*max(0.,p.y-1.32),0.))/${cumulusSpan.toFixed(1)};
-    vec4 bank=textureLod(summerMap,tile,0.);
+    // summerPoint only raises the sampled altitude, even while dissipating.
+    float slice=rising?floor((p.y-summerFloor)*${clearanceLayers.toFixed(1)}/(summerTop-summerFloor)):0.;
+    vec4 bank=textureLod(summerMap,vec3(tile,slice),0.);
     age=1.;
     if(bank.r>0.)return vec3(0.,0.,bank.r*(255./32.)*.87);
     if(!creamyClouds){

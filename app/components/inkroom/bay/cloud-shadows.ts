@@ -92,7 +92,11 @@ const fragmentShader=`
     // distant occluders more broadly without blurring a nearby cloud.
     float top=cumulus>0.?max(cloudTop,summerTop-summerDrop):cloudTop;
     float stepY=.20;
-    for(int i=0;i<38;i++){
+    // An oblique solar ray advances in XZ and shears another .13 km
+    // per km of altitude. Skip only whole empty strata on the same grid.
+    float travel=stepY*(length(cloudSlope.xy)+.13);
+    int first=cumulus==1.?max(0,int((summerFloor-summerDrop)/stepY)):0;
+    for(int i=first;i<38;i++){
       float y=(float(i)+.5)*stepY;
       if(y>top)break;
       vec3 p=vec3(ground.x*km+cloudSlope.x*y,y,ground.y*km+cloudSlope.y*y);
@@ -100,7 +104,12 @@ const fragmentShader=`
       float rho=0.;
       if(cumulus<1.)rho=4.8*(1.-cumulus)*density(p,0.,h);
       if(cumulus>0. && y+summerDrop>summerFloor && y+summerDrop<summerTop){
-        rho+=11.2*cumulus*summerDensity(p+vec3(0.,summerDrop,0.),0.,age).x;
+        vec3 puff=summerDensity(p+vec3(0.,summerDrop,0.),0.,true,age);
+        if(cumulus==1. && puff.z>0.){
+          i+=int(puff.z/travel);
+          continue;
+        }
+        rho+=11.2*cumulus*puff.x;
       }
       vec4 above=step(vec4(0.,1.,2.,3.),vec4(y));
       depth+=(above-vec4(above.yzw,0.))*rho;

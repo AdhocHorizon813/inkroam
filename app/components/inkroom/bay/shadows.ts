@@ -65,7 +65,11 @@ export const shadowFragment=`
       return lit/float(taps);
     }
   #endif
-  float streetSunlight(float eyeDistance){
+  #ifdef FACADE_BOX
+    float streetSunlight(float eyeDistance,vec3 site,vec3 normalDir){
+  #else
+    float streetSunlight(float eyeDistance){
+  #endif
     float vis=1., closeVis=0., weight=0.;
     float nearFade=smoothstep(2.4,2.7,eyeDistance);
     float midFade=smoothstep(8.6,9.5,eyeDistance);
@@ -74,10 +78,17 @@ export const shadowFragment=`
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
       #pragma unroll_loop_start
       for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
-        if(vDirectionalShadowCoord[ i ].z>0. && vDirectionalShadowCoord[ i ].z<1.){
+        {
           DirectionalLightShadow s=directionalLightShadows[ i ];
-          vec4 coord=vDirectionalShadowCoord[ i ];
-          if(s.shadowIntensity==0.){
+          #ifdef FACADE_BOX
+            // Shared box corners have no unique normal. Apply the bias
+            // once the rasterizer has selected the visible face.
+            vec4 coord=directionalShadowMatrix[ i ]*vec4(site+normalDir*s.shadowNormalBias,1.);
+          #else
+            vec4 coord=vDirectionalShadowCoord[ i ];
+          #endif
+          bool inDepth=coord.z>0. && coord.z<1.;
+          if(inDepth && s.shadowIntensity==0.){
             // Normal bias is a fixed fraction of a texel. Recover each map's
             // span without depending on Three's ordering of shadow lights.
             float span=s.shadowNormalBias*s.shadowMapSize.x/${(2*normalOffset*surveyScale/surveyMetres).toFixed(3)};
@@ -91,7 +102,7 @@ export const shadowFragment=`
               closeVis+=w*localSun;
               weight+=w;
             }
-          }else{
+          }else if(inDepth){
             float wideSun=adaptive && eyeDistance<0.
               ?mix(1.,contactSun(directionalShadowMap[ i ],s,coord,directionalShadowMatrix[ i ]),s.shadowIntensity)
               :getShadow(directionalShadowMap[ i ],s.shadowMapSize,s.shadowIntensity,s.shadowBias,s.shadowRadius,coord);
@@ -106,8 +117,10 @@ export const shadowFragment=`
 `
 export function receiveSun(mesh:T.Mesh){
   const material=mesh.material as T.ShaderMaterial
-  Object.assign(material.uniforms,T.UniformsUtils.clone(T.UniformsLib.lights))
-  material.lights=true
+  if(!material.lights){
+    Object.assign(material.uniforms,T.UniformsUtils.clone(T.UniformsLib.lights))
+    material.lights=true
+  }
   mesh.receiveShadow=true
 }
 

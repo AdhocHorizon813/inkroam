@@ -6,7 +6,7 @@ import { weatherCycle, rainHistory, summerLowering } from './weather'
 import { calendar, festivities } from './calendar'
 import { bayDaylight } from './daylight'
 import { plate, type Shore } from './shore'
-import { atmosphere, cloudNoise } from './atmosphere'
+import { atmosphere, cloudNoise, skyScattering } from './atmosphere'
 import { cloudHistory } from './cloud-history'
 import { cloudShadows } from './cloud-shadows'
 import { cloudShape } from './cloud-shape'
@@ -60,7 +60,7 @@ export function waterfront(group:T.Group,shore:Shore) {
     blueHour:{value:0},shoreWaves:{value:true},puddleReflections:{value:true},damp:{value:0},
     // Cloud cover, ground fog, wet surfaces and settled snow.
     convection:{value:new T.Vector3()},
-    summerDrop:{value:summerLowering(0)},creamyClouds:{value:false},summerMap:{value:null as T.DataTexture|null},
+    summerDrop:{value:summerLowering(0)},creamyClouds:{value:false},summerMap:{value:null as T.DataArrayTexture|null},
     cumulus:{value:0},cumulusField:{value:null as T.Data3DTexture|null},
     climate:{value:new T.Vector4()},airDepth:{value:1},linked:{value:1},rainfall:{value:0},
     offices:{value:plate(shore.day)},litOffices:{value:plate(shore.night)},
@@ -70,11 +70,16 @@ export function waterfront(group:T.Group,shore:Shore) {
   }
   const clouds={...state,valleyHeights:{value:null as T.DataTexture|null},shape:{value:cloudShape(state.weather.value)}}
   const shade=cloudShadows(clouds)
-  const uniforms={...clouds,...shade.uniforms}
+  const air=skyScattering(clouds)
+  const uniforms={...clouds,...shade.uniforms,...air.uniforms}
   exterior.scale.setScalar(surveyScale)
   exterior.position.set(0,eyeY,eyeZ).multiplyScalar(1-surveyScale)
   group.add(exterior)
   const history=cloudHistory(uniforms)
+  function prepareClouds(renderer:T.WebGLRenderer,camera:T.Camera){
+    air.update(renderer)
+    history.update(renderer,camera)
+  }
   // Mirror cameras render recursively. Never change the shared weather
   // uniforms, since terrain and the temporal pass also consume them.
   const skyPrecision={value:1}
@@ -139,6 +144,7 @@ export function waterfront(group:T.Group,shore:Shore) {
   const probe=skyProbe(uniforms,fragmentShader)
   panel.userData.disposeRoom=()=>{
     probe.dispose()
+    air.dispose()
     shade.dispose()
     history.dispose()
     uniforms.shape.value.dispose()
@@ -208,8 +214,9 @@ export function waterfront(group:T.Group,shore:Shore) {
       return changing?'light':'surface'
     },
     radiance:uniforms.litOffices.value,
-    prepareClouds:history.update,
+    prepareClouds,
     invalidate(){
+      air.invalidate()
       shade.invalidate()
       probe.invalidate()
       history.invalidate()
@@ -223,7 +230,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       drive(uniforms.seconds.value,sky.traffic,camera)
       walk(uniforms.seconds.value,sky.pedestrians,camera,sky.contactShadows)
       pass(uniforms.seconds.value,sky.aircraft,uniforms.night.value,uniforms.climate.value)
-      history.update(renderer,camera)
+      prepareClouds(renderer,camera)
       shade.update(renderer,sky.cloudShadows,supportedCloudShadowSize(sky.cloudShadowSize,shadowLimit),sky.cloudShadowRate)
       probe.update(renderer)
       streets.update(renderer,camera)

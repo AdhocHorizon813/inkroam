@@ -148,14 +148,35 @@ const water={
     }`,
 }
 
+// The plane overlaps the quay to avoid cracks. The far bank's apron spans
+// x = +/-250 and its shore never reaches farther inland than bankZ-8.
+// Keep a margin and the full ends of the river beyond the paved survey.
+const overlap=24
+export function riverVisibility(){
+  const local=new T.Matrix4(),eye=new T.Vector3(),ray=new T.Vector3()
+  return (camera:T.Camera,survey:T.Matrix4)=>{
+    local.copy(survey).invert().multiply(camera.matrixWorld)
+    eye.setFromMatrixPosition(local)
+    if(eye.z>bankZ-10 || eye.y<waterLevel+.7 || Math.abs(eye.x)>240)return true
+    // If the entire perspective cone points inland, its footprint up to
+    // the back of the plane is bounded by these four rays and the eye.
+    const reach=Math.max(0,eye.z-bankZ+overlap)
+    for(let i=0;i<4;i++){
+      ray.set(i&1?1:-1,i&2?1:-1,0).applyMatrix4(camera.projectionMatrixInverse).transformDirection(local)
+      if(ray.z>=0 || Math.abs(eye.x-reach*ray.x/ray.z)>240)return true
+    }
+    return false
+  }
+}
+
 export function river(group:T.Group,state:Record<string,T.IUniform>){
   const {wakes,wakePower,sail}=fleet(group)
-  const plane=new Reflector(new T.PlaneGeometry(2100,nearZ-bankZ+24),{
+  const plane=new Reflector(new T.PlaneGeometry(2100,nearZ-bankZ+overlap),{
     shader:water,textureWidth:1024,textureHeight:512,clipBias:.0001,multisample:0,
   })
   plane.camera.userData.inkroomRiverReflection=true
   plane.rotation.x=-Math.PI/2
-  plane.position.set(0,waterLevel,(bankZ+nearZ-24)/2)
+  plane.position.set(0,waterLevel,(bankZ+nearZ-overlap)/2)
   receiveSun(plane)
   const uniforms=(plane.material as T.ShaderMaterial).uniforms
   const material=plane.material as T.ShaderMaterial
@@ -166,9 +187,11 @@ export function river(group:T.Group,state:Record<string,T.IUniform>){
   const render=plane.onBeforeRender
   const target=plane.getRenderTarget()
   const visibleBand=reflectionBand(plane,target)
+  const inView=riverVisibility()
   plane.onBeforeRender=function(renderer,scene,camera,geometry,material,drawGroup){
     if(camera.userData.inkroomFloorReflection)return
     if(camera.position.y<=plane.matrixWorld.elements[13]! || !uniforms.detail!.value)return
+    if(!inView(camera,group.matrixWorld))return
     const aspect=(camera as T.PerspectiveCamera).aspect
     const size=(uniforms.detail!.value===2?2560:1280)*state.riverPrecision!.value
     target.setSize(Math.max(1,Math.round(size*Math.min(aspect,1))),Math.max(1,Math.round(size/Math.max(aspect,1))))

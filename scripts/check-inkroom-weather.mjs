@@ -276,6 +276,26 @@ mirrorEye.updateMatrixWorld()
 assert.equal(band(mirrorEye,.18),false)
 mirrorTarget.dispose()
 mirrorPlane.geometry.dispose()
+
+// The water plane extends beneath the far promenade. A view inland can
+// contain the buried overlap without seeing any part of the river.
+const {riverVisibility}=await loader.import('../app/components/inkroom/bay/river.ts')
+const seesRiver=riverVisibility()
+const cityEye=new T.PerspectiveCamera(54,1.88,.2,42000)
+const surveyMatrix=new T.Matrix4().makeScale(24,24,24).setPosition(0,-48,-874)
+function fromQuay(yaw,x=3.7,y=-4.65,z=-158.6){
+  cityEye.position.set(x,y,z).applyMatrix4(surveyMatrix)
+  cityEye.rotation.set(.045,yaw,0,'YXZ')
+  cityEye.updateMatrixWorld()
+  return seesRiver(cityEye,surveyMatrix)
+}
+assert.equal(fromQuay(0),false)
+assert.equal(fromQuay(.18),false)
+assert.equal(fromQuay(Math.PI),true)
+assert.equal(fromQuay(1.2),true,'A corner of the view points across the water')
+assert.equal(fromQuay(0,239),true,'Keep the uncovered ends beyond the city')
+assert.equal(fromQuay(0,0,-5.2),true,'Free cameras below the apron still see the water')
+assert.equal(fromQuay(0,0,2,-120),true,'Bridge views retain the reflection')
 mirrorPlane.material.dispose()
 
 // Check the packed texture as sampled by massHeight(), including its
@@ -336,10 +356,23 @@ const banks=[]
 const fairTile = cumulusShape(124,banks)
 const atlas=summerAtlas(fairTile,124,banks)
 const relief=fairTile.image.data, map=atlas.image.data
-assert.ok(map.some((v,i)=>i%4===0 && v>8))
+assert.equal(atlas.image.depth,8)
+const columns=atlas.image.width*atlas.image.height
+const highest=new Int16Array(columns).fill(-1)
 for(let i=0;i<relief.length;i+=2){
-  if(relief[i]>=87)assert.equal(map[4*((i/2)%(192*192))],0)
+  if(relief[i]>=87)highest[(i/2)%columns]=Math.floor(i/(2*columns))
 }
+let overflight=0
+for(let layer=0;layer<atlas.image.depth;layer++){
+  const first=Math.max(0,layer*fairTile.image.depth/atlas.image.depth-1)
+  for(let i=0;i<columns;i++){
+    const j=4*(columns*layer+i)
+    if(highest[i]>=first)assert.equal(map[j],0,'Clearance must include the interpolation neighbour')
+    if(layer)assert.ok(map[j]>=map[j-4*columns])
+    if(highest[i]>=0 && map[j]>8)overflight++
+  }
+}
+assert.ok(overflight>0,'Rising rays can skip space above low banks')
 atlas.dispose()
 assert.equal(fairTile.wrapS,T.RepeatWrapping)
 assert.equal(fairTile.wrapT,T.RepeatWrapping)
@@ -364,10 +397,54 @@ const skyState = {
   detail: {value: 0}, cloudPrecision: {value: .25}, seconds: {value: 20},
 }
 const history = cloudHistory(skyState)
+const {selectClouds}=await loader.import('../app/components/inkroom/bay/valley-clouds.ts')
+const cloudProgram=new T.ShaderMaterial()
+selectClouds(cloudProgram,skyState)
+const calmVersion=cloudProgram.version
+for(const amount of [.01,.5,1,.99,0]){
+  skyState.cumulus.value=amount
+  selectClouds(cloudProgram,skyState)
+  assert.equal(cloudProgram.version,calmVersion,'Summer transitions reuse the active program')
+}
+skyState.convection.value.x=1
+selectClouds(cloudProgram,skyState)
+assert.equal(cloudProgram.defines.NO_STORM,false)
+assert.equal(cloudProgram.defines.NO_SUMMER,true)
+skyState.convection.value.x=0
+cloudProgram.dispose()
 const mainEye = new T.PerspectiveCamera(48, 2, .2, 42000)
 const screen = new T.Vector2(800, 400)
 const savedTarget = new T.WebGLRenderTarget()
 let bound = savedTarget
+const {skyScattering}=await loader.import('../app/components/inkroom/bay/atmosphere.ts')
+const air=skyScattering(skyState)
+let tables=0, floatTarget=false
+const airRenderer={
+  extensions:{has(){return floatTarget}},
+  getRenderTarget(){return bound},
+  setRenderTarget(target){bound=target},
+  render(){tables++},
+}
+air.update(airRenderer)
+assert.equal(air.uniforms.useAirTable.value,false)
+floatTarget=true
+air.update(airRenderer)
+air.update(airRenderer)
+assert.equal(tables,1,'Multiple views reuse the same atmosphere')
+assert.equal(bound,savedTarget)
+daylight.time(820)
+air.update(airRenderer)
+assert.equal(tables,2)
+skyState.detail.value=2
+air.update(airRenderer)
+assert.equal(tables,3)
+air.invalidate()
+assert.equal(air.uniforms.airTable.value,null)
+air.update(airRenderer)
+assert.equal(tables,4)
+air.dispose()
+skyState.detail.value=0
+daylight.time(750)
 const {cloudShadows}=await loader.import('../app/components/inkroom/bay/cloud-shadows.ts')
 const projected=cloudShadows(skyState)
 let projections=0

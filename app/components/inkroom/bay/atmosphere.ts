@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { random } from '../landscape'
+import { scatteringGeometry, type BayWeather } from './valley-clouds'
 
 // One periodic volume. Pack the broad gradient field, billows and erosion
 // separately so the light march can skip the finest detail.
@@ -47,7 +48,7 @@ export function cloudNoise(seed=Math.floor(Math.random()*0x100000000)){
 
 // Distances above the bay are in km. The hall, water and floor reflection
 // cameras all look into the same distant atmosphere by world direction.
-export const clearAtmosphere=`
+const airIntegral=`
   const vec3 betaR=vec3(.0058,.0135,.0331);
   const vec3 betaM=vec3(.0048);
   const vec3 ozone=vec3(.00065,.00188,.000085);
@@ -63,8 +64,7 @@ export const clearAtmosphere=`
     float o3=15.*exp(-max(h-22.,0.)/9.)/sqrt(m*m+.006);
     return smoothstep(-.6,.6,tangent)*exp(-betaR*column.x-betaM*column.y-ozone*o3);
   }
-  vec3 clearSky(vec3 ray,float mu){
-    float y=max(.001,ray.y+.042*(1.-ray.y*ray.y));
+  vec3 scatterAir(float y,float mu){
     float reach=sqrt(earth*earth*y*y+2.*earth*80.)-earth*y;
     vec3 trans=vec3(1.),scatter=vec3(0.);
     vec3 rayleigh=betaR*(.05968*(1.+mu*mu));
@@ -84,6 +84,70 @@ export const clearAtmosphere=`
       scatter+=trans*lit*(rayleigh*rho.x+mie*rho.y)*(1.-pass)/max(ext,vec3(.000001));
       trans*=pass;
     }
+    return scatter;
+  }
+`
+
+// Only elevation, scattering angle, solar height and sample count enter
+// the integral. Concentrate texels at the horizon and near the solar disc.
+export function skyScattering(state:BayWeather){
+  const target=new T.WebGLRenderTarget(384,256,{type:T.HalfFloatType,depthBuffer:false})
+  const airTable={value:null as T.Texture|null},useAirTable={value:false}
+  const camera=new T.OrthographicCamera()
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    uniforms:{solar:state.solar,detail:state.detail,grid:{value:new T.Vector2(target.width,target.height)}},
+    depthTest:false,depthWrite:false,
+    vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`
+      uniform vec2 grid;
+      uniform vec3 solar;
+      uniform float detail;
+      ${scatteringGeometry}
+      ${airIntegral}
+      void main(){
+        vec2 t=(gl_FragCoord.xy-.5)/(grid-1.);
+        gl_FragColor=vec4(scatterAir(.001+.999*t.y*t.y,1.-2.*t.x*t.x),1.);
+      }`,
+  }))
+  quad.frustumCulled=false
+  let height=NaN,level=-1
+  return {
+    uniforms:{airTable,useAirTable},
+    invalidate(){height=NaN;airTable.value=null;useAirTable.value=false},
+    update(renderer:T.WebGLRenderer){
+      if(!state.airDepth.value || !renderer.extensions.has('EXT_color_buffer_float'))return
+      if(height===state.solar.value.y && level===state.detail.value)return
+      const previous=renderer.getRenderTarget()
+      try{
+        renderer.setRenderTarget(target)
+        renderer.render(quad,camera)
+      }finally{
+        renderer.setRenderTarget(previous)
+      }
+      height=state.solar.value.y
+      level=state.detail.value
+      airTable.value=target.texture
+      useAirTable.value=true
+    },
+    dispose(){target.dispose();quad.geometry.dispose();quad.material.dispose()},
+  }
+}
+
+export const clearAtmosphere=`
+  ${airIntegral}
+  uniform sampler2D airTable;
+  uniform bool useAirTable;
+  vec3 clearSky(vec3 ray,float mu){
+    float y=max(.001,ray.y+.042*(1.-ray.y*ray.y));
+    vec3 scatter;
+    #ifndef SKY_PROBE
+    if(useAirTable){
+      vec2 grid=vec2(textureSize(airTable,0));
+      vec2 t=sqrt(vec2(.5*(1.-mu),(y-.001)/.999));
+      scatter=textureLod(airTable,(t*(grid-1.)+.5)/grid,0.).rgb;
+    }else
+    #endif
+      scatter=scatterAir(y,mu);
     float haze=exp(-y*14.);
     vec3 palette=mix(topSky,horizon,haze);
     vec3 day=scatter*vec3(4.05,6.8,10.4)+palette*.16;

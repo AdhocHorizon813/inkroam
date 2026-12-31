@@ -125,6 +125,67 @@ for (let i = 0; i < 9; i++) {
 }
 ```
 
+#### 自由视角与整帧耗时
+
+`scripts/bench-inkroom-flight.mjs` 在独立页面创建江湾场景并进入自由视角。只使用两页空白书页，保留场景内的物体、阴影、倒影和后期。用 PowerShell 在仓库根目录执行以下命令。
+
+```powershell
+New-Item -ItemType Directory -Force tmp/flight-bench | Out-Null
+node_modules/.bin/esbuild.cmd scripts/bench-inkroom-flight.mjs --bundle --alias:~=./app --loader:.bin=dataurl --loader:.webp=dataurl --loader:.css=text --loader:.svg=text --outfile=tmp/flight-bench/bench.js
+'<!doctype html><meta charset="utf-8"><body><script src="bench.js"></script>' | Set-Content -Encoding utf8 tmp/flight-bench/index.html
+python -m http.server 3999 --bind 127.0.0.1 --directory tmp/flight-bench
+```
+
+在 Edge 打开 `http://127.0.0.1:3999/`，保持页面在前台，等画面稳定后从控制台顺序测量。先核对 `device` 的显卡、绘图缓冲区尺寸和 GPU 计时扩展可用性。浏览器未开放扩展时，仍会报告帧间隔和 CPU 提交时间。
+
+```js
+const results = []
+for (const name of ['room','pier','walk','bridge','above','sky','wide','zoom','water','turn','fly','ridge']) {
+  const n = ['turn','fly'].includes(name) ? 45 : 36
+  results.push({name, ...(await measure(name,n)).stats})
+}
+console.table(results)
+console.table((await measure('room',12,true)).stats) // 按绘制组估算 GPU 耗时
+// 复测本机原精度
+console.table((await measure('fly',45,false,{mountainPrecision:75,riverPrecision:75,dof:false})).stats)
+stopFlight()
+```
+
+基线为 `7dd5024`。两版用同一台 RTX 4070 Laptop、独立无头 Edge、ANGLE D3D11，视口 1707 × 906，绘图缓冲区 3414 × 1812。固定种子 124，7 月 8 日 13:40，夏日积云，能见度 3750 米，高画质，天空、山雾和水面均为 100%，物体阴影 8192、精细距离 60 米，云影 4096 每帧更新，双 PCSS、GTAO、自动曝光、景深和倒影开启。云、船、行人等继续随时间运动。
+
+| 自由视角 | FPS 前 → 后 | P95 帧间隔 ms 前 → 后 | 整帧 GPU ms 前 → 后 |
+| --- | ---: | ---: | ---: |
+| 书房窗前 | 21.4 → 28.3 | 50.9 → 40.0 | 46.2 → 34.4 |
+| 渡轮码头 | 28.8 → 38.1 | 36.0 → 27.2 | 34.5 → 26.0 |
+| 滨江步道 | 26.7 → 37.8 | 38.8 → 27.2 | 37.1 → 26.0 |
+| 桥面 | 24.9 → 35.6 | 41.9 → 29.8 | 39.9 → 27.8 |
+| 桥上空 | 25.9 → 34.5 | 39.6 → 30.2 | 38.2 → 28.6 |
+| 仰看天空 | 45.5 → 100.1 | 23.5 → 10.6 | 21.8 → 9.8 |
+| 桥上空广角 88° | 24.8 → 35.7 | 42.0 → 29.3 | 39.9 → 27.6 |
+| 桥面长焦 22° | 25.9 → 34.7 | 40.4 → 29.9 | 38.1 → 28.4 |
+| 俯看江面 | 45.6 → 87.5 | 23.7 → 12.9 | 21.8 → 11.2 |
+| 步道转向 | 30.7 → 46.1 | 39.7 → 26.1 | 31.0 → 20.4 |
+| 连续飞行 | 24.7 → 34.0 | 41.9 → 30.5 | 40.2 → 29.1 |
+| 远山方向 | 26.1 → 34.0 | 43.1 → 35.0 | 37.8 → 29.2 |
+
+每组预热 6 帧，FPS 由江湾相邻绘制起点的平均间隔换算。GPU 采用异步计时查询，分组计时包含相邻绘制之间的工作，单独测量。短测不包含完整 Vue 交互和显示器呈现，也无法代表持续运行的热稳定性。本机保存的 100% / 75% / 75%、关闭景深配置下，书房为 26.8 → 35.1 FPS，连续飞行为 27.5 → 37.9 FPS。
+
+- 城市立面按街区裁剪，共享每个箱体的八个角。书房视角里，主相机和江面镜像的箱体绘制合计约 10.1 → 4.0 ms。分块增加了 CPU 提交开销，收益主要来自 GPU。
+- 夏日积云按八层高度记录保守空距，下降视线保留整列范围。云影沿太阳方向跳过完整的空步，书房投影约 5.7 → 3.5 ms。大气散射按太阳高度和画质缓存，缺少浮点渲染目标时回退到逐像素积分。
+- 夏日积云和普通云共用着色器。书房从夏日积云切回普通云的 90 帧短测均值为 21.3 FPS，最慢一帧 56.4 ms。交叠期的双层积分、江面反射和书房窗前的山雾仍是后续优化点。强对流另测。
+
+#### Skydive 标志旁的城区遮挡
+
+沿用上面的全开配置。先用 `await measure('sign',30)` 预热，再测 `sign` 180 帧、`avenue` 和 `cityWide` 各 90 帧。机位在标志左侧，开启步行并贴合实际路面。`towardRiver` 从同一点转身看江。以下基线已经包含上节优化。
+
+| 朝山体方向 | FPS 前 → 后 | P95 帧间隔 ms 前 → 后 |
+| --- | ---: | ---: |
+| 平视 54° | 46.3 → 60.0 | 23.0 → 17.9 |
+| 沿街偏转约 10° | 44.1 → 58.2 | 23.9 → 18.3 |
+| 广角 80° | 43.4 → 59.5 | 24.3 → 17.9 |
+
+岸下延伸的水面会触发额外镜像绘制。只有视野四角都朝内陆且水面重叠部分完全位于铺装范围内时，才跳过这次镜像。地形缓冲区同时用真实建筑箱体标出遮挡区域，避开边缘像素，让楼缝中的山雾继续参与积分。平视时山雾绘制组从约 3.10 ms 降至 0.43 ms，此数未扣除遮挡绘制的开销。包含全部开销的 GPU 耗时从 21.41 ms 降至 16.48 ms。
+
 ### 资产再生成
 
 在仓库根目录执行 `D:\Blender\blender.exe -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/art/bay.py`。Blender 4.3 使用 Cycles，支持时选择 OptiX。命令覆盖 `app/components/inkroom/bay/` 中的 `district.bin` 和四张昼夜 WebP。追加 `-- draft` 可在 `tmp/` 生成小样。网页运行无需 Blender。
