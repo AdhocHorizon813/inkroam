@@ -183,6 +183,8 @@ export function waterfront(group:T.Group,shore:Shore) {
   const key=new T.DirectionalLight(0xffffff,0)
   const keyDirection=new T.Vector3()
   key.castShadow=true
+  // All outdoor maps are sampled explicitly by streetSunlight.
+  key.shadow.intensity=0
   key.target.position.set(0,0,-141)
   const radius=121*surveyScale
   Object.assign(key.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:.1,far:356*surveyScale})
@@ -259,7 +261,7 @@ export function waterfront(group:T.Group,shore:Shore) {
       uniforms.riverPrecision.value=sky.riverPrecision/100
       uniforms.shoreWaves.value=sky.shoreWaves
       uniforms.puddleReflections.value=sky.reflections
-      key.shadow.radius=sky.softShadows?1.8:.25
+      key.shadow.radius=sky.softShadows?1.8:0
       streets.soften(sky.softShadows)
       streets.distance(sky.shadowDistance)
       uniforms.cloudPCSS.value=sky.cloudPCSS

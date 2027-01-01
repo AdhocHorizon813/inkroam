@@ -720,7 +720,7 @@ onBeforeUnmount(()=>{
             <div v-for="(label,key) in performanceLabels" :key="key" class="ir-options ir-setting">
               <span>{{ label }}</span>
               <button role="switch" :aria-label="label" :aria-checked="weather[key]"
-                :disabled="(key==='cloudPCSS' && !weather.cloudShadows) || (level===0 && ['gtao','reflections','exposure','dof'].includes(key))"
+                :disabled="(key==='cloudPCSS' && !weather.cloudShadows) || (key==='objectPCSS' && !weather.softShadows) || (level===0 && ['gtao','reflections','exposure','dof'].includes(key))"
                 @click="weather[key]=!weather[key]; applyWeather()"><span /></button>
             </div>
           </div>

@@ -52,7 +52,7 @@ export const shadowFragment=`
       }
       if(count==0.)return 1.;
       if(count==9.)return 0.;
-      float penumbra=clamp(scale*gaps/count,.65,search);
+      float penumbra=clamp(scale*gaps/count,min(1.35,s.shadowRadius),search);
       int taps=penumbra<1.5?6:(penumbra<4.?12:20);
       float lit=0.;
       for(int j=0;j<20;j++){
@@ -63,6 +63,15 @@ export const shadowFragment=`
         lit+=step(p.z,d);
       }
       return lit/float(taps);
+    }
+    float sampleSun(sampler2D depths,DirectionalLightShadow s,vec4 coord,mat4 projection,bool adaptive){
+      if(s.shadowRadius<=0.){
+        vec3 p=coord.xyz/coord.w;
+        if(any(lessThan(p.xy,vec2(0.))) || any(greaterThan(p.xy,vec2(1.))))return 1.;
+        return texture2DCompare(depths,p.xy,p.z+s.shadowBias);
+      }
+      if(adaptive)return contactSun(depths,s,coord,projection);
+      return getShadow(depths,s.shadowMapSize,1.,s.shadowBias,s.shadowRadius,coord);
     }
   #endif
   #ifdef FACADE_BOX
@@ -87,26 +96,25 @@ export const shadowFragment=`
           #else
             vec4 coord=vDirectionalShadowCoord[ i ];
           #endif
-          bool inDepth=coord.z>0. && coord.z<1.;
-          if(inDepth && s.shadowIntensity==0.){
-            // Normal bias is a fixed fraction of a texel. Recover each map's
-            // span without depending on Three's ordering of shadow lights.
-            float span=s.shadowNormalBias*s.shadowMapSize.x/${(2*normalOffset*surveyScale/surveyMetres).toFixed(3)};
-            float band=span<50.?1.-nearFade:(span<150.?nearFade-midFade:midFade);
-            vec2 edge=abs(coord.xy-.5);
-            float w=reach*band*(1.-smoothstep(.496,.499,max(edge.x,edge.y)));
-            if(w>0.){
-              float localSun=adaptive
-                ?contactSun(directionalShadowMap[ i ],s,coord,directionalShadowMatrix[ i ])
-                :getShadow(directionalShadowMap[ i ],s.shadowMapSize,1.,s.shadowBias,s.shadowRadius,coord);
-              closeVis+=w*localSun;
-              weight+=w;
+          // Only the hall sun affects standard materials. The exterior
+          // maps are custom-only and must never darken the oak floor.
+          bool hall=eyeDistance<0.;
+          if(coord.z>0. && coord.z<1. && hall==(s.shadowIntensity>0.)){
+            mat4 projection=directionalShadowMatrix[ i ];
+            vec3 axis=vec3(projection[0].x,projection[1].x,projection[2].x);
+            // Orthographic half-width in metres, independent of map resolution.
+            float span=${(.5*surveyMetres/surveyScale).toFixed(8)}*inversesqrt(dot(axis,axis));
+            if(hall || span>500.){
+              vis=sampleSun(directionalShadowMap[ i ],s,coord,projection,adaptive && hall);
+            }else{
+              float band=span<50.?1.-nearFade:(span<150.?nearFade-midFade:midFade);
+              vec2 edge=abs(coord.xy-.5);
+              float w=reach*band*(1.-smoothstep(.496,.499,max(edge.x,edge.y)));
+              if(w>0.){
+                closeVis+=w*sampleSun(directionalShadowMap[ i ],s,coord,projection,adaptive);
+                weight+=w;
+              }
             }
-          }else if(inDepth){
-            float wideSun=adaptive && eyeDistance<0.
-              ?mix(1.,contactSun(directionalShadowMap[ i ],s,coord,directionalShadowMatrix[ i ]),s.shadowIntensity)
-              :getShadow(directionalShadowMap[ i ],s.shadowMapSize,s.shadowIntensity,s.shadowBias,s.shadowRadius,coord);
-            vis=min(vis,wideSun);
           }
         }
       }
@@ -243,7 +251,7 @@ export function streetShadows(exterior:T.Group,dir:T.Vector3,range:T.IUniform<nu
   return {
     distance,resize,
     invalidate(){for(const {shadow} of layers)shadow.needsUpdate=true},
-    soften(soft:boolean){for(const {shadow} of layers)shadow.radius=soft?1.3:.25},
+    soften(soft:boolean){for(const {shadow} of layers)shadow.radius=soft?1.3:0},
     update(renderer:T.WebGLRenderer,camera:T.Camera){
       exterior.worldToLocal(camera.getWorldPosition(eye))
       for(const {light,shadow,target,lastDir,halfSpan} of layers){

@@ -283,8 +283,8 @@ export function hall(group:T.Group,shore:Shore) {
       bay.conditions(value,instant)
       floor.contactShadows(value.contactShadows,value.objectPCSS)
       light.conditions(value)
-      sun.shadow.radius=value.softShadows?2.3:.25
-      lamp.shadow.radius=value.softShadows?3.4:.25
+      sun.shadow.radius=value.softShadows?2.3:0
+      lamp.shadow.radius=value.softShadows?3.4:0
     },
     render(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.PerspectiveCamera,read:number){
       // A camera-only refresh of the street map must not redraw the hall.

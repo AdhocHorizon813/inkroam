@@ -243,6 +243,10 @@ streetMap.resize(4096)
 const closeShadow=closeGroup.children[0].shadow
 const oldBias=closeShadow.normalBias
 const streetLayers=closeGroup.children.filter(light=>light.isDirectionalLight)
+streetMap.soften(false)
+assert.ok(streetLayers.every(light=>light.shadow.radius===0 && light.shadow.intensity===0))
+streetMap.soften(true)
+assert.ok(streetLayers.every(light=>light.shadow.radius>0))
 for(const [distance,count] of [[20,1],[80,2],[300,3],[30,2],[20,1]]){
   streetMap.distance(distance)
   assert.equal(streetRadius.value,distance/10)
